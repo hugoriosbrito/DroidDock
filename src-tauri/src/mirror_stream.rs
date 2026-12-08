@@ -2534,7 +2534,20 @@ pub(crate) async fn start_canvas_mirror(
     // `scrcpy-server` v4.1 H.264 (~40 KB/frame) + WebCodecs GPU DXVA decode +
     // `<0.5 ms` binary scrcpy touch/scroll (avoids QEMU's 3 MB/frame synchronous
     // `glReadPixels` gRPC `streamScreenshot` bottleneck on emulators).
-    match start_scrcpy_h264(&app, &owner, &binaries_dir, &serial, &options, max_w, max_h, None).await {
+    // Box the heavy sub-futures so Tauri's IPC invoke handler on the Windows UI
+    // thread (1 MB stack) never allocates a giant Future state machine on stack.
+    match Box::pin(start_scrcpy_h264(
+        &app,
+        &owner,
+        &binaries_dir,
+        &serial,
+        &options,
+        max_w,
+        max_h,
+        None,
+    ))
+    .await
+    {
         Ok(info) => Ok(info),
         Err(h264_err) if serial.starts_with("emulator-") => {
             emit_log(
@@ -2542,7 +2555,10 @@ pub(crate) async fn start_canvas_mirror(
                 "info",
                 format!("Alternando para captura alternativa no emulador ({h264_err})."),
             );
-            try_start_emulator_grpc(&app, &owner, &serial, &options, max_w, max_h).await
+            Box::pin(try_start_emulator_grpc(
+                &app, &owner, &serial, &options, max_w, max_h,
+            ))
+            .await
         }
         Err(h264_err) => Err(h264_err),
     }

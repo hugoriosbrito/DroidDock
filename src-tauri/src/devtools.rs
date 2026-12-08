@@ -154,7 +154,7 @@ pub(crate) fn sha256_file_hex(path: &Path) -> Result<String, String> {
     let mut file = fs::File::open(path)
         .map_err(|e| format!("Nao foi possivel abrir {} para SHA-256: {e}", path.display()))?;
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 64 * 1024];
     loop {
         let n = file
             .read(&mut buf)

@@ -306,7 +306,7 @@ fn exec_bytes_at(
 
     let deadline = Instant::now() + timeout;
     let mut out = Vec::with_capacity(8192);
-    let mut chunk = [0u8; 32 * 1024];
+    let mut chunk = vec![0u8; 32 * 1024];
     loop {
         let now = Instant::now();
         if now >= deadline {
@@ -442,7 +442,7 @@ pub(crate) async fn exec_bytes_async(
         send_request_async(&mut stream, &format!("host:transport:{serial}")).await?;
         send_request_async(&mut stream, &normalized).await?;
         let mut out = Vec::with_capacity(8192);
-        let mut chunk = [0u8; 32 * 1024];
+        let mut chunk = vec![0u8; 32 * 1024];
         loop {
             let n = stream
                 .read(&mut chunk)
@@ -636,5 +636,21 @@ mod tests {
         assert_eq!(err, "device not found!");
 
         server.join().unwrap();
+    }
+
+    #[test]
+    fn async_adb_futures_stay_small_for_windows_ui_thread_stack() {
+        let f1 = exec_bytes_async("serial", "shell:echo 1", 1000);
+        let f2 = exec_shell_async("serial", "echo 1", 1000);
+        assert!(
+            std::mem::size_of_val(&f1) < 4096,
+            "exec_bytes_async future too large: {} bytes",
+            std::mem::size_of_val(&f1)
+        );
+        assert!(
+            std::mem::size_of_val(&f2) < 4096,
+            "exec_shell_async future too large: {} bytes",
+            std::mem::size_of_val(&f2)
+        );
     }
 }
