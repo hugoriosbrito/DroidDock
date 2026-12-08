@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DroidDock - Android Companion</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+          <line x1="12" y1="18" x2="12.01" y2="18"></line>
+        </svg>
+        <span>DroidDock</span>
+      </div>
+
+      <nav class="nav-menu">
+        <div class="nav-item active" data-tab="mirror">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span>Dispositivos</span>
+        </div>
+        <div class="nav-item" data-tab="mirror">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M12 20h.01"/><path d="M8 20h8"/></svg>
+          <span>Espelhamento</span>
+        </div>
+        <div class="nav-item" data-tab="tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          <span>Ferramentas</span>
+        </div>
+        <div class="nav-item" data-tab="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+          <span>Logs</span>
+        </div>
+        <div class="nav-item" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Configuracoes</span>
+        </div>
+      </nav>
+
+      <div class="adb-status-footer">
+        <div class="status-badge">
+          <span class="status-dot online" id="adbDot"></span>
+          <span id="adbStatusText">Servidor ADB OK</span>
+        </div>
+        <button class="btn" id="btnRestartAdb" style="padding: 4px 8px; font-size: 11px;" title="Reiniciar ADB">🔄</button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- Top Header -->
+      <header class="top-header">
+        <div class="header-status">
+          <span style="color: var(--text-dim); font-size: 13px;">ADB Status</span>
+          <span class="chip">✓ Connected</span>
+          <span class="header-device-count" id="deviceCountLabel">1 Device 📱</span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" id="btnOpenStudio" style="background-color: #3b82f6; color: #fff; font-weight: 600;">
+            🎬 Modo Studio / Frame OBS
+          </button>
+        </div>
+      </header>
+
+      <!-- Tab Content Area -->
+      <div class="view-body">
+        <!-- Tab: Mirror / Main Dashboard matching Reference Image #2 -->
+        <div class="tab-view active" id="view-mirror">
+          <div class="dashboard-grid">
+            <!-- Top Left: Device Info Card -->
+            <div class="card device-info-card">
+              <div class="device-summary">
+                <div class="device-preview-img">
+                  <div style="font-size: 32px;">📱</div>
+                </div>
+                <div class="device-info-grid">
+                  <div>
+                    <h3 id="devModel" style="font-size: 16px; font-weight: 700; color: #fff;">Xiaomi Redmi / Samsung</h3>
+                    <div style="font-size: 12px; color: var(--accent-green); margin-top: 2px;" id="devStatus">● Connected | USB</div>
+                    <div style="font-size: 12px; color: var(--text-muted);" id="devAndroid">Android 15 (Vanilla Ice Cream)</div>
+                  </div>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; font-size: 12px;">
+                    <div><span style="color: var(--text-dim);">Resolution:</span> <strong id="devRes" style="color: #fff;">1080 × 2400</strong></div>
+                    <div><span style="color: var(--text-dim);">Battery:</span> <strong id="devBattery" style="color: #fff;">58%</strong></div>
+                    <div style="grid-column: span 2;"><span style="color: var(--text-dim);">Serial:</span> <strong id="devSerial" style="color: #fff;">EAI2U4BIJ70FPZMF</strong></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Center: Phone Frame with Live Embedded scrcpy Window inside App! -->
+            <div class="main-phone-container">
+              <div class="phone-frame-main" id="phoneFrameMain">
+                <div class="phone-notch-main">
+                  <div class="phone-camera-main"></div>
+                </div>
+                <div class="embedded-host-main" id="embeddedHostMain">
+                  <div class="placeholder-main" id="placeholderMain">
+                    <div style="font-size: 36px; margin-bottom: 8px;">📱</div>
+                    <strong style="color: #f1f5f9; font-size: 14px;">DroidDock Mirror</strong>
+                    <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Clique em "Start Mirror" para iniciar a tela no frame</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Mirror Controls Card -->
+            <div class="card mirror-controls-card">
+              <div class="card-title">🖥️ Mirror Controls</div>
+
+              <div class="form-group">
+                <label class="form-label">Resolution</label>
+                <select id="ctrlRes">
+                  <option value="0">1080 × 2400 (Original)</option>
+                  <option value="1920">1920px (FHD)</option>
+                  <option value="1280">1280px (HD)</option>
+                  <option value="1080" selected>1080px</option>
+                  <option value="800">800px</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">FPS</label>
+                <select id="ctrlFps">
+                  <option value="60" selected>60</option>
+                  <option value="45">45</option>
+                  <option value="30">30</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Bitrate</label>
+                <select id="ctrlBitrate">
+                  <option value="16M" selected>16 Mbps</option>
+                  <option value="12M">12 Mbps</option>
+                  <option value="8M">8 Mbps</option>
+                  <option value="4M">4 Mbps</option>
+                </select>
+              </div>
+
+              <div class="toggle-row">
+                <span class="toggle-label">🔊 Audio</span>
+                <label class="switch">
+                  <input type="checkbox" id="ctrlAudio" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="toggle-row">
+                <span class="toggle-label">🖼️ Borderless</span>
+                <label class="switch">
+                  <input type="checkbox" id="ctrlBorderless" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="toggle-row">
+                <span class="toggle-label">📌 Always on top</span>
+                <label class="switch">
+                  <input type="checkbox" id="ctrlAlwaysOnTop">
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="toggle-row">
+                <span class="toggle-label">📱 Show device frame</span>
+                <label class="switch">
+                  <input type="checkbox" id="ctrlShowFrame" checked>
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Action Bar -->
+          <div class="action-bar">
+            <button class="btn btn-primary" id="btnStartMirror">▶ Start Mirror</button>
+            <button class="btn" id="btnStopMirror">🔄 Restart</button>
+            <button class="btn" id="btnScreenshot">📸 Screenshot</button>
+            <button class="btn btn-danger" id="btnRecordToggle">🔴 Record</button>
+            <button class="btn" id="btnInstallApk">📥 Install APK</button>
+            <button class="btn" id="btnConnectWifi">📶 Connect Wi-Fi</button>
+            <button class="btn" id="btnOpenFolder">📁 Open Folder</button>
+          </div>
+
+          <!-- Command Box -->
+          <div class="command-preview-box">
+            <span id="cmdPreviewText">> scrcpy -s EAI2U4BIJ70FPZMF -m 1080 -b 16M -r 60 --audio --no-control --max-fps 60</span>
+            <button class="btn" id="btnCopyCmd" style="padding: 4px 10px; font-size: 11px;">📋 Copy</button>
+          </div>
+        </div>
+
+        <!-- Tab: Devices -->
+        <div class="tab-view" id="view-devices">
+          <div class="card">
+            <div class="card-title">Dispositivos Detectados por ADB</div>
+            <div id="devicesListContainer" style="display: flex; flex-direction: column; gap: 10px;">
+              <p style="color: var(--text-muted);">Buscando dispositivos via ADB...</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Tools -->
+        <div class="tab-view" id="view-tools">
+          <div class="card">
+            <div class="card-title">⚡ Botoes Fisicos e Navegacao Android</div>
+            <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+              <button class="btn" id="btnKeyHome">🏠 Início (Home)</button>
+              <button class="btn" id="btnKeyBack">↩️ Voltar (Back)</button>
+              <button class="btn" id="btnKeyApps">📑 Apps Recentes</button>
+              <button class="btn" id="btnKeyPower">🔌 Ligar/Desligar Tela</button>
+              <button class="btn" id="btnRotate">🔄 Rotacionar Tela</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">📦 Gerenciamento de Aplicativos</div>
+            <div style="display: flex; gap: 12px;">
+              <input type="text" id="appSearchInput" placeholder="Filtrar pacotes (ex: whatsapp, com.google)..." style="flex: 1;">
+              <button class="btn" id="btnListApps">Buscar Apps</button>
+            </div>
+            <div id="appsListContainer" style="max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;"></div>
+          </div>
+        </div>
+
+        <!-- Tab: Logs -->
+        <div class="tab-view" id="view-logs">
+          <div class="card" style="flex: 1;">
+            <div class="card-title" style="justify-content: space-between;">
+              <span>📋 Live Logcat & Console DroidDock</span>
+              <div style="display: flex; gap: 8px;">
+                <button class="btn" id="btnToggleLogcat" style="padding: 4px 10px; font-size: 11px;">▶ Iniciar Logcat</button>
+                <button class="btn" id="btnClearLogs" style="padding: 4px 10px; font-size: 11px;">🧹 Limpar Logs</button>
+              </div>
+            </div>
+            <div class="terminal" id="logTerminal">--- Sistema DroidDock pronto ---&#10;</div>
+          </div>
+        </div>
+
+        <!-- Tab: Settings -->
+        <div class="tab-view" id="view-settings">
+          <div class="card">
+            <div class="card-title">⚙️ Configuracoes do Aplicativo</div>
+            <div class="form-group">
+              <label class="form-label">Pasta de Saida para Capturas e Gravacoes</label>
+              <div style="display: flex; gap: 8px;">
+                <input type="text" id="settingOutputDir" readonly style="flex: 1;">
+                <button class="btn" id="btnPickOutputDir">Alterar Pasta</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Formato de Gravacao Padrao</label>
+              <select id="settingRecordFormat">
+                <option value="mp4">MP4 (Recomendado)</option>
+                <option value="mkv">MKV</option>
+                <option value="webm">WebM</option>
+              </select>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 10px;">
+              <button class="btn btn-primary" id="btnSaveSettings">Salvar Alteracoes</button>
+              <button class="btn" id="btnResetSettings">Restaurar Padroes</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

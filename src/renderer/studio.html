@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DroidDock Studio - Moldura Isolada</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background-color: #101317;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100vh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .studio-toolbar {
+      position: absolute;
+      top: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(24, 28, 36, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 20px;
+      padding: 6px 14px;
+      z-index: 100;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      transition: opacity 0.2s ease;
+    }
+    .studio-toolbar:hover { opacity: 1; }
+
+    .tool-btn {
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      font-size: 13px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+
+    .phone-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 40px 20px 20px 20px;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: 360px;
+      height: 740px;
+      background: #000;
+      border-radius: 44px;
+      box-shadow: 0 0 0 12px #1e293b, 0 0 0 14px #0f172a, 0 25px 60px rgba(0, 0, 0, 0.8);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .phone-notch {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 90px;
+      height: 18px;
+      background: #000;
+      border-radius: 10px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .phone-camera {
+      width: 8px;
+      height: 8px;
+      background: #1e293b;
+      border-radius: 50%;
+    }
+
+    .embedded-host {
+      width: 100%;
+      height: 100%;
+      background: #050608;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .placeholder-text {
+      color: #64748b;
+      font-size: 13px;
+      text-align: center;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="studio-toolbar">
+    <button class="tool-btn" id="btnStudioHome">🏠 Home</button>
+    <button class="tool-btn" id="btnStudioBack">↩️ Voltar</button>
+    <button class="tool-btn" id="btnStudioPower">🔌 Tela</button>
+    <button class="tool-btn" id="btnStudioShot">📸 Screenshot</button>
+    <div style="width: 1px; height: 16px; background: rgba(255,255,255,0.2);"></div>
+    <button class="tool-btn" id="btnToggleFrame">📱 Moldura: Mod</button>
+  </div>
+
+  <div class="phone-stage">
+    <div class="phone-frame" id="phoneFrame">
+      <div class="phone-notch">
+        <div class="phone-camera"></div>
+      </div>
+      <div class="embedded-host" id="embeddedHost">
+        <div class="placeholder-text" id="studioPlaceholder">
+          📱 DroidDock Studio<br>
+          <span style="font-size: 11px; opacity: 0.7;">Conectando espelhamento ao frame...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="studio.js"></script>
+</body>
+</html>

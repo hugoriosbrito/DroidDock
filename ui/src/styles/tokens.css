@@ -1,0 +1,212 @@
+/* DroidDock Flagship Design Tokens: 4-Tier Obsidian/Slate Surfaces + Duotone
+   Android Emerald (#3DDC84) & Studio Telemetry Cyan (#38BDF8).
+   Uses CSS `light-dark()` synchronized to `<meta name="color-scheme">` and mixes
+   neutrals/alphas exclusively `in oklab` (`in oklch` is reserved solely for
+   chromatic `--duotone-gradient`). */
+
+@property --spot-opacity {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* 4-Tier Obsidian / Slate Neutral Hierarchy */
+    --bg-well: light-dark(#e7edf3, #06080b);
+    --bg-inset: var(--bg-well);
+    --bg: light-dark(#f2f5f8, #090b0f);
+    --bg-alt: light-dark(#eaeff4, #10141b);
+    --surface: light-dark(#ffffff, #151b23);
+    --surface-elevated: light-dark(#ffffff, #1c2430);
+    --surface-raised: var(--surface-elevated);
+    --surface-hover: light-dark(#f4f7fa, #222c3a);
+
+    /* Typography Ink Hierarchy (--muted >= 5.0:1 WCAG AA contrast) */
+    --fg: light-dark(#0c1219, #edf2f7);
+    --fg-2: light-dark(#384554, #9fb0c3);
+    --muted: light-dark(#566575, #7b8da1);
+
+    /* Primary Accent: Android Flagship Emerald */
+    --accent: light-dark(#0d8a47, #3ddc84);
+    --accent-ink: light-dark(#ffffff, #04130a);
+    --accent-hover: light-dark(#0a753c, #5be598);
+    --accent-active: light-dark(#086332, #2bc470);
+    --accent-fg: light-dark(#0a6b36, #4ee392);
+    --accent-glow: color-mix(in oklab, var(--accent) 14%, transparent);
+    --accent-border: color-mix(in oklab, var(--accent) 38%, transparent);
+
+    /* Secondary Accent: Studio Telemetry Cyan */
+    --accent-2: light-dark(#0284c7, #38bdf8);
+    --accent-2-hover: light-dark(#0369a1, #60ccfa);
+    --accent-2-fg: light-dark(#0369a1, #56cafb);
+    --accent-2-glow: color-mix(in oklab, var(--accent-2) 14%, transparent);
+    --accent-2-border: color-mix(in oklab, var(--accent-2) 36%, transparent);
+
+    /* Saturated Chromatic Duotone Gradient (only place `in oklch` is used) */
+    --duotone-gradient: linear-gradient(135deg in oklch, var(--accent), var(--accent-2));
+
+    /* Borders & Contact Surfaces (mixed strictly `in oklab`) */
+    --border: light-dark(
+      color-mix(in oklab, #0c1219 13%, transparent),
+      color-mix(in oklab, #edf2f7 11%, transparent)
+    );
+    --border-subtle: light-dark(
+      color-mix(in oklab, #0c1219 7%, transparent),
+      color-mix(in oklab, #edf2f7 6%, transparent)
+    );
+    --border-card: light-dark(
+      color-mix(in oklab, #0c1219 10%, transparent),
+      color-mix(in oklab, #edf2f7 8.5%, transparent)
+    );
+    --border-strong: light-dark(
+      color-mix(in oklab, #0c1219 22%, transparent),
+      color-mix(in oklab, #edf2f7 18%, transparent)
+    );
+
+    --nav-bg: light-dark(
+      color-mix(in oklab, #f2f5f8 90%, transparent),
+      color-mix(in oklab, #090b0f 90%, transparent)
+    );
+    --icon-bg: light-dark(#0c1219, #edf2f7);
+    --icon-block: light-dark(#ffffff, #090b0f);
+    --pill-bullet: var(--muted);
+    --check-color: var(--accent);
+    --contact-bg: light-dark(
+      color-mix(in oklab, #0c1219 5%, transparent),
+      color-mix(in oklab, #edf2f7 5.5%, transparent)
+    );
+    --contact-color: var(--fg-2);
+    --contact-border: light-dark(
+      color-mix(in oklab, #0c1219 16%, transparent),
+      color-mix(in oklab, #edf2f7 14%, transparent)
+    );
+
+    /* Semantic Status Tokens */
+    --ok: light-dark(#0d8a47, #3ddc84);
+    /* Text-safe status green (5.1:1 on white, 10.5:1 on the dark surface). */
+    --ok-fg: light-dark(#0a723a, #4ee392);
+    --ok-bg: color-mix(in oklab, var(--ok) 14%, transparent);
+    --ok-border: color-mix(in oklab, var(--ok) 36%, transparent);
+
+    --warn: light-dark(#b45309, #f59e0b);
+    --warn-fg: light-dark(#92400e, #fbbf24);
+    --warn-bg: color-mix(in oklab, var(--warn) 14%, transparent);
+    --warn-border: color-mix(in oklab, var(--warn) 36%, transparent);
+
+    --danger: light-dark(#dc2626, #f87171);
+    --danger-fg: light-dark(#b91c1c, #fca5a5);
+    --danger-bg: color-mix(in oklab, var(--danger) 14%, transparent);
+    --danger-border: color-mix(in oklab, var(--danger) 38%, transparent);
+
+    /* Tactile Machined Surface & Well Shadow Color Primitives */
+    --well-shadow-color: light-dark(rgb(12 18 25 / 0.10), rgb(0 0 0 / 0.52));
+    --well-rim-color: light-dark(rgb(12 18 25 / 0.08), rgb(255 255 255 / 0.04));
+    --btn-ring-color: light-dark(rgb(12 18 25 / 0.12), rgb(0 0 0 / 0.56));
+    --btn-specular-color: light-dark(rgb(255 255 255 / 0.90), rgb(255 255 255 / 0.08));
+    --btn-edge-top-color: light-dark(rgb(255 255 255 / 0.94), rgb(255 255 255 / 0.16));
+    --btn-edge-bottom-color: light-dark(rgb(12 18 25 / 0.09), rgb(255 255 255 / 0.04));
+    --btn-shade-color: light-dark(rgb(12 18 25 / 0.07), rgb(0 0 0 / 0.34));
+    --btn-drop-color: light-dark(rgb(12 18 25 / 0.08), rgb(0 0 0 / 0.30));
+    --press-shadow-color: light-dark(rgb(12 18 25 / 0.18), rgb(0 0 0 / 0.48));
+    --card-specular-color: light-dark(rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.05));
+    --card-drop-color: light-dark(rgb(12 18 25 / 0.06), rgb(0 0 0 / 0.26));
+    --overlay-scrim: light-dark(rgb(12 18 25 / 0.40), rgb(4 6 10 / 0.68));
+    --overlay-shadow-color: light-dark(rgb(12 18 25 / 0.18), rgb(0 0 0 / 0.68));
+
+    /* Scrollbar Tokens (never animated) */
+    --scrollbar-thumb: light-dark(
+      color-mix(in oklab, #0c1219 26%, transparent),
+      color-mix(in oklab, #edf2f7 22%, transparent)
+    );
+    --scrollbar-thumb-hover: color-mix(in oklab, var(--accent) 58%, transparent);
+    --scrollbar-track: transparent;
+
+    /* Spacing & Concentric Radii */
+    --space: 0.25rem;
+    --spacing: 0.25rem;
+    --radius-sm: 0.25rem;
+    --radius-md: 0.4375rem; /* 7px crisp machined control radius */
+    --radius-lg: 0.625rem;  /* 10px panel radius */
+    --radius-xl: 0.875rem;  /* 14px modal/bento radius */
+    --radius-full: 999px;
+
+    /* Typography Scale */
+    --text-xs: 0.75rem;
+    --text-sm: 0.875rem;
+    --text-base: 1rem;
+    --text-lg: 1.125rem;
+    --text-xl: 1.25rem;
+    --text-2xl: 1.5rem;
+    --text-3xl: 1.875rem;
+    --tracking-tight: -0.022em;
+    --tracking-wider: 0.05em;
+
+    --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Geist Mono Variable", "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Motion Curves & Pre-Sampled CSS `linear()` Springs */
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-exit: cubic-bezier(0.4, 0, 0.2, 1);
+    --spring-glide: linear(
+      0, 0.258 10%, 0.629 20%, 0.875 30%, 0.988 40%,
+      1.022 50%, 1.02 60%, 1.01 70%, 1.003 80%, 1
+    );
+    --spring-snappy: linear(
+      0, 0.308 10%, 0.722 20%, 0.976 30%, 1.046 42%,
+      1.036 52%, 1.012 68%, 1.002 84%, 1
+    );
+
+    accent-color: var(--accent);
+  }
+
+  /* Map `<meta name="color-scheme">` directly onto `:root` so cascade follows user choice */
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light dark"]) {
+    color-scheme: light dark;
+  }
+
+  @media (prefers-contrast: more) {
+    :root {
+      --border: light-dark(
+        color-mix(in oklab, #0c1219 32%, transparent),
+        color-mix(in oklab, #edf2f7 28%, transparent)
+      );
+      --border-card: var(--border);
+      --scrollbar-thumb: light-dark(
+        color-mix(in oklab, #0c1219 52%, transparent),
+        color-mix(in oklab, #edf2f7 48%, transparent)
+      );
+    }
+  }
+
+  /* Isolated dark optical studio stage: re-specify inherited <color> properties
+     because `light-dark()` resolves at computed-value time on `:root`. */
+  .capture-stage,
+  .capture-surface,
+  .phone-stage {
+    color-scheme: only dark;
+    color: #edf2f7;
+    accent-color: #3ddc84;
+    caret-color: #3ddc84;
+  }
+}
+
+@layer utilities {
+  .theme-switching,
+  .theme-switching *,
+  .theme-switching *::before,
+  .theme-switching *::after {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,369 @@
+/* ==========================================================================
+   Catalog view: two-pane SDK & system image layout.
+   Loaded by views/catalog.tsx inside `@layer views`.
+   ========================================================================== */
+
+@layer views {
+  .vw-catalog {
+    overflow: hidden;
+  }
+
+  /* --- sub-tabs: System images / Emulator binaries ------------------------- */
+  .vw-catalog .cat-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: calc(var(--spacing) * 4);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .cat-tab {
+    height: 32px;
+    padding: 0 2px;
+    margin-bottom: -1px;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: color 120ms ease, border-color 120ms ease;
+  }
+
+  @media (hover: hover) {
+    .cat-tab:hover:not(:disabled) {
+      color: var(--fg-2);
+    }
+  }
+
+  .cat-tab.active {
+    color: var(--fg);
+    border-bottom-color: var(--accent);
+  }
+
+  /* --- two-pane body: filter rail + table ---------------------------------- */
+  .vw-catalog .cat-panes {
+    flex: 1 1 0%;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 244px minmax(0, 1fr);
+    gap: calc(var(--spacing) * 5);
+  }
+
+  .vw-catalog .cat-rail {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 4);
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    contain: layout style paint;
+    padding-right: 14px;
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .vw-catalog .cat-main {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .vw-catalog .cat-binaries {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .vw-catalog .cat-binaries .panel {
+    max-width: 640px;
+  }
+
+  /* --- rail stats block ---------------------------------------------------- */
+  .cat-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 14px 10px;
+  }
+
+  .cat-stat {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .cat-stat.wide {
+    grid-column: 1 / -1;
+  }
+
+  .cat-stat-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .cat-stat b {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xl);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-tight);
+    color: var(--fg);
+    line-height: 1.15;
+  }
+
+  .cat-stat small {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* --- rail filter sections ------------------------------------------------ */
+  .cat-filter {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .cat-range-val {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cat-checks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  .cat-checks.scrollable {
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+  }
+
+  .cat-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    width: 100%;
+    padding: 4px 6px;
+    margin: 0;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--fg-2);
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .cat-check:hover {
+      background: var(--contact-bg);
+    }
+  }
+
+  /* Custom Recessed Checkbox with CSS Mask Checkmark (Forced Colors Safe) */
+  .cat-check input[type="checkbox"] {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 14px;
+    height: 14px;
+    min-block-size: 14px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid color-mix(in oklab, var(--fg) 22%, transparent);
+    border-radius: 3.5px;
+    background-color: var(--bg-well);
+    box-shadow: inset 0 1px 2px var(--well-shadow-color);
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  @media (hover: hover) {
+    .cat-check input[type="checkbox"]:hover:not(:disabled) {
+      border-color: color-mix(in oklab, var(--fg) 38%, transparent);
+    }
+  }
+
+  .cat-check input[type="checkbox"]::after {
+    content: "";
+    width: 9px;
+    height: 9px;
+    opacity: 0;
+    background-color: var(--accent-ink);
+    forced-color-adjust: none;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.9 5.4 4.1 7.6 8.1 2.7' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.9 5.4 4.1 7.6 8.1 2.7' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  .cat-check input[type="checkbox"]:checked {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    box-shadow: none;
+  }
+
+  .cat-check input[type="checkbox"]:checked::after {
+    opacity: 1;
+  }
+
+  .cat-check input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .cat-check > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cat-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--muted);
+  }
+
+  .cat-dot.installed {
+    background: var(--ok);
+  }
+
+  .cat-dot.downloading {
+    background: var(--warn);
+  }
+
+  /* --- rail footer: Reset sits at the end of the filter stack ------------- */
+  .cat-filter:last-of-type {
+    padding-bottom: 2px;
+  }
+
+  .cat-reset {
+    align-self: stretch;
+    justify-content: center;
+    margin-top: calc(var(--spacing) * -1);
+  }
+
+  .cat-reset svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  /* --- compact emulator binary info inside the filter rail ----------------- */
+  .cat-emu {
+    display: grid;
+    gap: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+    min-width: 0;
+  }
+
+  .cat-emu-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fg-2);
+    min-width: 0;
+  }
+
+  .cat-emu-head > svg {
+    flex: none;
+    color: var(--muted);
+  }
+
+  .cat-emu-head > .cat-dot {
+    margin-left: auto;
+  }
+
+  .cat-emu-head > b {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cat-emu-path,
+  .cat-emu-note {
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cat-emu-note {
+    white-space: normal;
+    line-height: 1.4;
+  }
+
+  /* --- right-pane toolbar: search + refresh + count ------------------------ */
+  .cat-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .cat-toolbar > .cat-search {
+    flex: 0 1 360px;
+    min-width: 180px;
+  }
+
+  .cat-count {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  /* --- flexible table body + offscreen row rendering ----------------------- */
+  .vw-catalog .cat-table-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .vw-catalog .cat-table-wrap tbody tr {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 2.5rem;
+  }
+
+  .vw-catalog .cat-main > .vw-install {
+    flex: none;
+  }
+
+  /* Numeric columns: monospace, right-aligned, fixed width so the header band
+     and every row line up. */
+  .vw-catalog .cat-num {
+    width: 84px;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .vw-catalog .cat-col-abi {
+    width: 160px;
+  }
+
+  .vw-catalog .cat-col-variant {
+    white-space: nowrap;
+  }
+}

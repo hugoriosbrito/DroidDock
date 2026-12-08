@@ -1,0 +1,29 @@
+{
+  "name": "droiddock",
+  "version": "0.2.0",
+  "private": true,
+  "description": "DroidDock - Android desktop companion built on scrcpy and adb",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
+    "build": "tsc --noEmit && vite build",
+    "package": "tauri build",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "playwright": "^1.65.1",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.0",
+    "lucide-react": "^0.468.0",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

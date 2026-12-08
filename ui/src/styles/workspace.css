@@ -1,0 +1,768 @@
+/* ============================================================================
+   Workspace views (ui/src/views/workspace.tsx): Apps, Logcat, Intents.
+   Loaded by views/workspace.tsx inside `@layer views`.
+   ========================================================================== */
+
+@layer views {
+  .workspace {
+    min-width: 0;
+  }
+
+  .vw-apps,
+  .vw-logcat {
+    flex: 1 1 auto;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vw-intents {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 3);
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-bottom: 16px;
+  }
+
+  .vw-apps > *,
+  .vw-intents > *,
+  .vw-logcat > * {
+    flex-shrink: 1;
+  }
+
+  .vw-apps > .vw-stats,
+  .vw-logcat > .vw-stats {
+    flex: none;
+    min-width: 0;
+  }
+
+  .vw-apps > .vw-grid,
+  .vw-intents > .vw-grid.fill,
+  .vw-intents > .vw-grid.cap {
+    min-height: 0;
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  .vw-apps > .vw-grid {
+    flex: 1 1 0;
+    align-items: stretch;
+  }
+
+  .vw-intents > .vw-grid {
+    align-items: stretch;
+  }
+
+  .vw-intents > .vw-grid.fill {
+    flex: 1 0 auto;
+    min-height: 340px;
+    max-height: 58vh;
+  }
+
+  .vw-intents > .vw-grid.cap {
+    flex: 2 1 0;
+  }
+
+  .vw-intents .vw-scroll .empty {
+    padding: 12px 8px;
+  }
+
+  .vw-intents .panel > .vw-scroll {
+    overflow-x: hidden;
+  }
+
+  .vw-intents .vw-scroll input {
+    min-width: 0;
+  }
+
+  /* Panels: Fixed Header + Scrolling Body */
+  .vw-apps .panel,
+  .vw-intents .panel,
+  .vw-logcat > .panel {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .vw-apps .panel > .vw-scroll,
+  .vw-intents .panel > .vw-scroll,
+  .vw-intents .panel > .vw-list,
+  .vw-intents .panel > .vw-out {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  /* Offscreen rendering deferral for 700+ package rows in `AppsView` */
+  .vw-apps .vw-list > li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 2.5rem;
+  }
+
+  .vw-apps .panel > .toolbar,
+  .vw-intents .panel > .toolbar,
+  .vw-logcat .toolbar {
+    flex: none;
+  }
+
+  .vw-apps .panel > .vw-scroll > * + *,
+  .vw-intents .panel > .vw-scroll > * + * {
+    margin-top: 10px;
+  }
+
+  .vw-intents .panel > .vw-out {
+    max-height: none;
+  }
+
+  .vw-apps .panel > .empty,
+  .vw-intents .panel > .empty,
+  .vw-logcat .panel > .empty {
+    flex: 1 1 auto;
+    margin: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .vw-apps .panel > .toolbar .toggle-row {
+    width: auto;
+  }
+
+  /* Package Rows: Leading Glyph Slot */
+  .vw-row-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-well);
+    color: var(--muted);
+  }
+
+  .vw-row-icon svg {
+    display: block;
+  }
+
+  .vw-row.active .vw-row-icon {
+    border-color: var(--accent-border);
+    color: var(--accent-fg);
+  }
+
+  /* Logcat Toolbar */
+  .vw-logcat .toolbar {
+    flex-wrap: wrap;
+    align-items: flex-end;
+    column-gap: 8px;
+    row-gap: 8px;
+  }
+
+  .vw-logcat .toolbar > .field {
+    flex: 1 1 130px;
+    min-width: 112px;
+    max-width: 220px;
+  }
+
+  .vw-logcat .toolbar > .vw-toolbar-sep {
+    margin-bottom: 7px;
+  }
+
+  .vw-logcat .toolbar > .field > .emu-select,
+  .vw-logcat .toolbar > .field > input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .vw-logcat .toolbar .toggle-row {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .vw-logcat .toolbar .toggle-row > span:first-child {
+    min-width: 0;
+  }
+
+  .vw-logcat .toolbar > .emu-btn {
+    flex: 0 0 auto;
+  }
+
+  .vw-logcat .vw-note {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .vw-logcat .log-stream {
+    min-width: 0;
+  }
+
+  /* Timestamps never wrap: the time column is sized to the string, not the row. */
+  .vw-logcat .log-row {
+    grid-template-columns: max-content 12px minmax(0, 1fr);
+  }
+
+  .vw-logcat .log-row > .t {
+    min-width: 104px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    align-self: start;
+  }
+
+  /* Intents: Tactile Preset Card Grid */
+  .vw-presets {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    gap: 8px;
+  }
+
+  .vw-presets > li {
+    min-width: 0;
+  }
+
+  .vw-preset {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 10px;
+    width: 100%;
+    min-width: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--bg-alt));
+    box-shadow:
+      inset 0 1px 0 0 var(--card-specular-color),
+      0 1px 2px 0 var(--card-drop-color);
+    color: var(--fg-2);
+    text-align: left;
+    transition: border-color 120ms ease, transform 120ms var(--ease-out-expo), box-shadow 120ms ease;
+  }
+
+  @media (hover: hover) {
+    .vw-preset:hover:not(:disabled) {
+      border-color: var(--accent-border);
+      background: linear-gradient(180deg in oklab, var(--surface-hover), var(--surface));
+    }
+    .vw-preset:hover:not(:disabled) .vw-preset-go {
+      color: var(--accent-fg);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .vw-preset:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+  }
+
+  .vw-preset-icon {
+    display: flex;
+    align-items: center;
+    color: var(--accent-fg);
+  }
+
+  .vw-preset-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .vw-preset-text {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .vw-preset-text b {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--fg);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vw-preset-text small {
+    font-size: 11px;
+    color: var(--muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vw-preset-go {
+    display: flex;
+    align-items: center;
+    flex: none;
+    color: var(--muted);
+  }
+
+  .vw-preset .pill {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-top: 6px;
+  }
+
+  .vw-intents .toolbar {
+    align-items: flex-end;
+  }
+
+  .vw-intents .toolbar > .field {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+
+  .vw-intents .vw-presets {
+    padding-bottom: 6px;
+  }
+
+  .vw-intents .vw-presets .empty {
+    grid-column: 1 / -1;
+  }
+
+  /* App package rows: pip-fixed pills/actions, text column takes the rest. */
+  .vw-apps .vw-row-main {
+    flex: 1 1 0;
+  }
+
+  .vw-apps .vw-row-main small,
+  .vw-apps .vw-row-main b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vw-apps .toolbar {
+    align-items: flex-end;
+    flex: 0 0 auto;
+    height: auto;
+    row-gap: 8px;
+  }
+
+  .vw-apps .toolbar > .field.vw-search {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    flex: 1 1 0;
+    max-width: none;
+    min-width: 0;
+    height: auto;
+  }
+
+  .vw-apps .toolbar > .field.vw-search > .vw-input-icon {
+    flex: 0 0 auto;
+    height: 30px;
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background-color: var(--bg-well);
+    box-shadow:
+      inset 0 1.5px 3px 0 var(--well-shadow-color),
+      0 1px 0 0 var(--well-rim-color);
+    min-block-size: 30px;
+  }
+
+  .vw-apps .toolbar > .field.vw-search > .vw-input-icon > input {
+    width: 100%;
+    min-block-size: 28px;
+    height: 28px;
+    border: 0;
+    background-color: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+
+  .vw-apps .toolbar > .field.vw-search > .vw-input-icon > input:focus-visible {
+    border-color: transparent;
+    outline: none;
+  }
+
+  .vw-apps .toolbar > .field.vw-search > .vw-input-icon:focus-within {
+    border-color: var(--accent);
+    box-shadow:
+      inset 0 1.5px 3px 0 var(--well-shadow-color),
+      0 1px 0 0 var(--well-rim-color),
+      0 0 0 2px color-mix(in oklab, var(--accent) 42%, transparent);
+  }
+
+  .vw-apps .toolbar > .toggle-row {
+    flex: 0 0 auto;
+    height: 30px;
+    align-items: center;
+  }
+
+  .vw-apps > .vw-grid {
+    flex: 1 1 0;
+  }
+
+  .vw-toolbar-spacer {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* Icon inside a recessed input well (search + input share one field). */
+  .vw-input-icon {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .vw-input-icon > svg {
+    position: absolute;
+    left: 9px;
+    z-index: 1;
+    width: 13px;
+    height: 13px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .vw-input-icon > input {
+    width: 100%;
+    padding-left: 28px;
+  }
+
+  .vw-input-icon:focus-within > svg {
+    color: var(--accent-fg);
+  }
+
+  .vw-input-icon-sm {
+    flex: 0 1 180px;
+  }
+
+  .vw-input-icon-sm > svg {
+    width: 12px;
+    height: 12px;
+    left: 8px;
+  }
+
+  .vw-input-icon-sm > input {
+    min-block-size: 26px;
+    height: 26px;
+    font-size: 11px;
+    padding-left: 25px;
+  }
+
+  .vw-logcat .toolbar > .vw-input-icon {
+    flex: 1 1 150px;
+  }
+
+  .vw-logcat .toolbar > .vw-toolbar-spacer {
+    flex: 1 1 0;
+  }
+
+  /* Inline counts in a panel header (Logcat, Apps). */
+  .vw-inline-counts {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+
+  .vw-inline-count {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .vw-inline-count b {
+    font-weight: 600;
+    color: var(--fg-2);
+  }
+
+  .vw-inline-count.warn b {
+    color: var(--warn);
+  }
+
+  .vw-inline-count.danger b {
+    color: var(--danger);
+  }
+
+  /* Clean typographic status text (no decorative AI dots). */
+  .vw-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .vw-status i {
+    display: none;
+  }
+
+  .vw-status.live {
+    color: var(--ok-fg);
+  }
+
+  /* Loading skeleton sized to the real row rhythm. */
+  .vw-skel {
+    display: grid;
+    gap: 2px;
+    padding: 6px 8px;
+  }
+
+  .vw-skel-row {
+    display: block;
+    height: 34px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(
+      90deg in oklab,
+      var(--contact-bg) 0%,
+      color-mix(in oklab, var(--fg) 7%, var(--contact-bg)) 50%,
+      var(--contact-bg) 100%
+    );
+    background-size: 220% 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .vw-skel-row {
+      animation: vw-skel 1.4s linear infinite;
+    }
+  }
+
+  @keyframes vw-skel {
+    from { background-position: 120% 0; }
+    to { background-position: -120% 0; }
+  }
+
+  /* Metadata split into separate spans instead of glued by dots. */
+  .vw-meta-gap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+
+  .vw-out-inline {
+    overflow-wrap: anywhere;
+  }
+
+  .vw-row .vw-row-pill,
+  .vw-row .vw-row-action {
+    flex: none;
+  }
+
+  .vw-apps .panel-actions {
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+
+  .vw-apps .panel-actions > .vw-detail-pkg,
+  .vw-detail-pkg {
+    display: inline-block;
+    font-size: 11px;
+    color: var(--accent-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    max-width: min(320px, 60vw);
+  }
+
+  .vw-apps .vw-row > .vw-activity,
+  .vw-activity {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  /* Inline "has error" field styling (borrows the kit's user-invalid look). */
+  .field.has-error > input,
+  .field.has-error > .vw-input-icon > input {
+    border-color: var(--danger-border);
+  }
+
+  /* Row-level focus for the virtualized log stream. */
+  .log-row:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
+    outline-offset: -2px;
+    background: var(--contact-bg);
+  }
+
+  .log-row .log-row-copy {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+  }
+
+  .log-row .msg {
+    margin-left: 8px;
+  }
+
+  .log-row .tag + .msg {
+    margin-left: 8px;
+  }
+
+  .log-empty {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 26px;
+  }
+
+  .log-empty .empty {
+    padding: 0;
+  }
+
+  /* Intents: tighter preset cards, searchable grid. */
+  .vw-presets-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .vw-presets {
+    gap: 6px;
+  }
+
+  .vw-preset {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 8px 10px;
+    column-gap: 8px;
+  }
+
+  .vw-preset.on {
+    border-color: var(--accent-border);
+    background: linear-gradient(180deg in oklab, var(--accent-glow), var(--surface));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .vw-preset:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+  }
+
+  /* Extras row uses fixed relative widths so labels never squeeze the button. */
+  .vw-extra-row {
+    align-items: flex-end;
+    flex-wrap: nowrap;
+  }
+
+  .vw-extra-key {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .vw-extra-value {
+    flex: 1.4 1 0;
+    min-width: 0;
+  }
+
+  .vw-extra-type {
+    flex: 0 1 110px;
+    min-width: 92px;
+  }
+
+  .vw-extra-remove {
+    margin-bottom: 2px;
+  }
+
+  .vw-chips.flags {
+    gap: 6px;
+  }
+
+  .vw-chips.flags .vw-chip {
+    font-size: 10.5px;
+  }
+
+  .vw-chips.flags .vw-chip.on {
+    box-shadow: inset 0 0 0 1px var(--accent-border);
+  }
+
+  /* Intents bottom tool strip. */
+  .vw-intents-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: calc(var(--spacing) * 3);
+    flex: none;
+    min-height: 0;
+  }
+
+  @media (max-width: 1180px) {
+    .vw-intents-tools {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .vw-grow-field {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .vw-history {
+    max-height: 132px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .vw-history-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    padding: 3px 6px;
+    border-radius: var(--radius-sm);
+    color: var(--fg-2);
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .vw-history-row:hover {
+      background: var(--contact-bg);
+      color: var(--fg);
+    }
+  }
+
+  .vw-history-time {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vw-history-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Command output: bounded so it never pushes the page. */
+  .vw-out.capped,
+  .vw-apps .vw-out,
+  .vw-intents .vw-out {
+    max-height: 220px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 8px 10px;
+    background: var(--bg-well);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

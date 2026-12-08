@@ -1,0 +1,1262 @@
+/* DroidDock Flagship Kit Primitives: 4-Layer `.t-surface` Machined Controls,
+   Recessed Wells, Sculpted Keycaps, Double-Bounce Switches, Spring Segmented
+   Controls, Cursor-Tracked Duotone Spotlights, Native `<dialog>` Top-Layer
+   Craft, CAD Selection Frames, Bento Telemetry Cards, and Double-Bezel Mats. */
+
+@keyframes dd-switch-on {
+  0% { translate: 0 0; }
+  58% { translate: 17.2px 0; }
+  82% { translate: 15.7px 0; }
+  100% { translate: 16px 0; }
+}
+
+@keyframes dd-switch-off {
+  0% { translate: 16px 0; }
+  58% { translate: -1.1px 0; }
+  82% { translate: 0.3px 0; }
+  100% { translate: 0 0; }
+}
+
+@keyframes dd-error-shake {
+  0%, 100% { translate: 0 0; }
+  22% { translate: -3px 0; }
+  48% { translate: 3px 0; }
+  74% { translate: -1.5px 0; }
+}
+
+@keyframes emu-select-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@layer components {
+  /* ========================================================= 4-Layer Machined Buttons */
+  .emu-btn,
+  .cmdk-btn,
+  .emu-select,
+  .vw-disclosure,
+  .icon-btn,
+  .t-surface {
+    --btn-top: var(--surface-elevated);
+    --btn-bottom: var(--bg-alt);
+    --btn-sheen: linear-gradient(180deg in oklab, var(--btn-specular-color), transparent 48%);
+    --btn-top: var(--surface-elevated);
+    --btn-bottom: var(--surface-elevated);
+    --btn-sheen: none;
+    --btn-horizon: none;
+    --btn-edge-top: var(--border);
+    --btn-edge-bottom: var(--border);
+    --btn-ring: transparent;
+    --btn-shade: transparent;
+    --btn-drop: var(--card-drop-color);
+    --btn-glow: transparent;
+
+    position: relative;
+    isolation: isolate;
+    appearance: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    box-shadow: 0 1px 2px 0 var(--card-drop-color);
+    color: var(--fg-2);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    letter-spacing: -0.008em;
+    user-select: none;
+    -webkit-user-select: none;
+    transition:
+      color 130ms ease,
+      background-color 130ms ease,
+      border-color 130ms ease,
+      box-shadow 140ms ease,
+      transform 120ms var(--ease-out-expo);
+  }
+
+  .emu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-block-size: 30px;
+    padding-inline: 11px;
+    white-space: nowrap;
+  }
+
+  .emu-btn svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+
+  .emu-btn.sm,
+  .icon-btn.sm {
+    min-block-size: 26px;
+    height: 26px;
+    padding-inline: 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+
+  .emu-btn.icon-only {
+    min-inline-size: 30px;
+    padding-inline: 0;
+  }
+
+  .emu-btn.sm.icon-only,
+  .icon-btn.sm {
+    min-inline-size: 26px;
+    width: 26px;
+    padding-inline: 0;
+  }
+
+  .icon-btn {
+    min-inline-size: 28px;
+    min-block-size: 28px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .icon-btn svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+
+  .cmdk-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-block-size: 28px;
+    height: 28px;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
+
+  .cmdk-btn svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+
+  /* Titlebar device trigger: flat, borderless, zero gray background fill. */
+  .device-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-block-size: 28px;
+    height: 28px;
+    max-width: 260px;
+    padding-inline: 8px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: transparent;
+    box-shadow: none;
+    color: var(--fg);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    letter-spacing: -0.008em;
+    transition: background-color 130ms ease, color 130ms ease, transform 120ms var(--ease-out-expo);
+  }
+
+  @media (hover: hover) {
+    .device-pill:hover:not(:disabled) {
+      background: var(--contact-bg);
+      color: var(--fg);
+    }
+  }
+
+  .device-pill[aria-expanded="true"] {
+    background: var(--contact-bg);
+    color: var(--fg);
+  }
+
+  /* Primary CTA: Clean, crisp solid accent — zero neon glow, zero muddy rings */
+  .emu-btn.primary {
+    background: var(--accent);
+    border-color: transparent;
+    box-shadow: 0 1px 2px 0 var(--card-drop-color);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  /* Duotone Variant: Clean surface with subtle duotone border */
+  .emu-btn.duotone {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--surface-elevated), var(--surface-elevated)) padding-box,
+      var(--duotone-gradient) border-box;
+    box-shadow: 0 1px 2px 0 var(--card-drop-color);
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  /* Ghost Variant: Transparent at rest, calm neutral tint on hover */
+  .emu-btn.ghost,
+  .icon-btn.ghost {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--fg-2);
+  }
+
+  /* Danger & Recording Variants */
+  .emu-btn.danger,
+  .icon-btn.danger {
+    color: var(--danger);
+    border-color: var(--danger-border);
+    background: var(--surface-elevated);
+  }
+
+  .emu-btn.danger.ghost {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .emu-btn.danger.is-armed,
+  .emu-btn.recording {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    box-shadow: none;
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .icon-btn.accent,
+  .icon-btn.active {
+    color: var(--accent-fg);
+    border-color: var(--accent-border);
+  }
+
+  /* Hover States (strictly pointer-capable + `:not(:disabled)`) */
+  @media (hover: hover) {
+    .emu-btn:hover:not(:disabled),
+    .cmdk-btn:hover:not(:disabled),
+    .emu-select:hover:not(:disabled),
+    .vw-disclosure:hover:not(:disabled),
+    .icon-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+
+    .emu-btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: transparent;
+      color: var(--accent-ink);
+    }
+
+    .emu-btn.duotone:hover:not(:disabled) {
+      background:
+        linear-gradient(var(--surface-hover), var(--surface-hover)) padding-box,
+        var(--duotone-gradient) border-box;
+      color: var(--fg);
+    }
+
+    .emu-btn.ghost:hover:not(:disabled),
+    .icon-btn.ghost:hover:not(:disabled) {
+      background: var(--contact-bg);
+      border-color: transparent;
+      box-shadow: none;
+      color: var(--fg);
+    }
+
+    .emu-btn.danger:hover:not(:disabled),
+    .icon-btn.danger:hover:not(:disabled) {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      box-shadow: none;
+      color: var(--danger);
+    }
+  }
+
+  /* Tactile Pressed & Toggled (`[aria-pressed="true"]`) Subtle Inner Shadows */
+  .emu-btn:active:not(:disabled),
+  .emu-btn[aria-pressed="true"]:not(.primary),
+  .cmdk-btn:active:not(:disabled),
+  .emu-select[aria-expanded="true"],
+  .icon-btn:active:not(:disabled),
+  .icon-btn[aria-pressed="true"] {
+    background: var(--bg-alt);
+    border-color: var(--border-strong);
+    box-shadow: inset 0 1px 2px 0 var(--press-shadow-color);
+    color: var(--fg);
+  }
+
+  .emu-btn[aria-pressed="true"]:not(.primary),
+  .icon-btn[aria-pressed="true"] {
+    border-color: var(--accent-border);
+    background: var(--accent-glow);
+  }
+
+  .emu-btn.primary:active:not(:disabled) {
+    background: var(--accent-active);
+    border-color: transparent;
+    box-shadow: inset 0 1px 3px 0 var(--press-shadow-color);
+    color: var(--accent-ink);
+  }
+
+  .emu-btn[aria-pressed="true"]:not(.primary) svg,
+  .icon-btn[aria-pressed="true"] svg {
+    color: var(--accent-fg);
+  }
+
+  /* Scale stays on the button classes only: the .t-surface sheet shares the
+     base rule but must never shrink. */
+  .emu-btn:active:not(:disabled),
+  .cmdk-btn:active:not(:disabled),
+  .device-pill:active:not(:disabled),
+  .emu-select:active:not(:disabled),
+  .vw-disclosure:active:not(:disabled),
+  .icon-btn:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 60ms;
+    transition-timing-function: var(--ease-smooth-out);
+  }
+
+  /* Search field: magnifier inside the border, clear action on the right. */
+  .dd-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    min-width: 0;
+    padding-inline: 10px 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-well);
+    box-shadow: inset 0 1px 2px 0 var(--well-shadow-color);
+    color: var(--muted);
+    transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+  }
+
+  @media (hover: hover) {
+    .dd-search:hover:not(:focus-within) {
+      border-color: var(--contact-border);
+      color: var(--fg-2);
+    }
+  }
+
+  .dd-search:focus-within {
+    border-color: var(--accent);
+    background: color-mix(in oklab, var(--bg-well) 82%, var(--surface));
+    box-shadow:
+      inset 0 1px 2px 0 var(--well-shadow-color),
+      0 0 0 2px color-mix(in oklab, var(--accent) 22%, transparent);
+    color: var(--fg-2);
+  }
+
+  .dd-search > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+
+  .dd-search > input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  /* The wrapper owns the only border and focus ring. Two classes keep this above
+     the bare element recessed-well rule; :focus states beat input:focus-visible. */
+  .dd-search > input,
+  .dd-search > input:focus,
+  .dd-search > input:focus-visible {
+    min-block-size: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+
+  /* Same for the command palette and catalog search: their wrapper draws the
+     field, so the input inside draws nothing at any state. */
+  .dd-search > input,
+  .palette-input input,
+  .palette-input input:focus,
+  .palette-input input:focus-visible,
+  .cat-search input,
+  .cat-search input:focus,
+  .cat-search input:focus-visible {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+
+  .dd-search > input::placeholder {
+    color: var(--muted);
+  }
+
+  .dd-search-clear {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 120ms ease, background 120ms ease;
+  }
+
+  .dd-search-clear:hover {
+    color: var(--fg);
+    background: var(--surface-hover);
+  }
+
+  .emu-btn.primary:active:not(:disabled) {
+    background: var(--accent-active);
+    box-shadow: inset 0 1px 3px 0 var(--press-shadow-color);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .emu-btn:active:not(:disabled),
+    .cmdk-btn:active:not(:disabled),
+    .device-pill:active:not(:disabled),
+    .icon-btn:active:not(:disabled) {
+      transform: scale(0.98) translateY(0.5px);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .emu-btn,
+    .cmdk-btn,
+    .device-pill,
+    .emu-select,
+    .vw-disclosure,
+    .icon-btn {
+      border-color: ButtonBorder;
+    }
+    .emu-btn.primary,
+    .emu-btn[aria-pressed="true"],
+    .icon-btn[aria-pressed="true"] {
+      border-color: Highlight;
+      outline: 1px solid Highlight;
+    }
+  }
+
+  /* ========================================================= Recessed Wells (Inputs) */
+  input:not([type]),
+  input[type="text"],
+  input[type="number"],
+  input[type="password"],
+  input[type="search"],
+  input[type="url"],
+  input[type="email"],
+  input[type="tel"],
+  textarea,
+  .dlg-input {
+    appearance: none;
+    width: 100%;
+    min-block-size: 30px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background-color: var(--bg-well);
+    box-shadow:
+      inset 0 1.5px 3px 0 var(--well-shadow-color),
+      0 1px 0 0 var(--well-rim-color);
+    color: var(--fg);
+    font-size: var(--text-xs);
+    line-height: normal;
+    outline: none;
+    transition: border-color 130ms ease, box-shadow 130ms ease;
+  }
+
+  textarea {
+    height: auto;
+    min-block-size: 64px;
+    padding: 7px 9px;
+    line-height: 1.5;
+  }
+
+  input:focus-visible,
+  textarea:focus-visible,
+  .dlg-input:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid color-mix(in oklab, var(--accent) 42%, transparent);
+    outline-offset: 0;
+  }
+
+  /* Wrapper-owned search/palette inputs: placed AFTER the recessed-well rules
+     so the outer container draws the single border and focus ring in all themes. */
+  .dd-search > input,
+  .dd-search > input:focus,
+  .dd-search > input:focus-visible,
+  .palette-input input,
+  .palette-input input:focus,
+  .palette-input input:focus-visible,
+  .cat-search input,
+  .cat-search input:focus,
+  .cat-search input:focus-visible {
+    min-block-size: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+
+  input:user-invalid,
+  textarea:user-invalid,
+  input.invalid {
+    border-color: var(--danger-border);
+  }
+
+  /* ========================================================= Physical Sculpted <kbd> */
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 20px;
+    block-size: 19px;
+    padding-inline: 5px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--bg-alt));
+    box-shadow:
+      inset 0 1px 0 0 var(--btn-specular-color),
+      inset 0 -1.5px 0 0 var(--btn-shade-color),
+      0 1px 1px 0 var(--btn-drop-color);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--fg-2);
+    user-select: none;
+  }
+
+  kbd + kbd {
+    margin-inline-start: 2px;
+  }
+
+  /* ========================================================= Double-Bounce Switch */
+  .switch {
+    width: 34px;
+    height: 18px;
+    padding: 2px;
+    flex: none;
+    border-radius: 99px;
+    background: var(--bg-well);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1.5px 3px 0 var(--well-shadow-color);
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .switch i {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--fg-2);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.48),
+      0 1px 2px rgb(0 0 0 / 0.45);
+    translate: 0 0;
+    transition: background-color 160ms ease, transform 120ms ease;
+  }
+
+  .switch.on {
+    background: var(--accent);
+    border-color: color-mix(in oklab, var(--accent) 72%, #04130a);
+    box-shadow:
+      inset 0 1px 2px rgb(4 19 10 / 0.32),
+      0 0 10px color-mix(in oklab, var(--accent) 24%, transparent);
+  }
+
+  .switch.on i {
+    translate: 16px 0;
+    background: #ffffff;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .switch.is-init.on i {
+      animation: dd-switch-on 280ms var(--spring-snappy) both;
+    }
+    .switch.is-init:not(.on) i {
+      animation: dd-switch-off 260ms var(--ease-smooth-out) both;
+    }
+    .toggle-row:active:not(:disabled) .switch i {
+      transform: scaleX(1.12);
+    }
+  }
+
+  /* ========================================================= SegmentedControl (.dd-seg) */
+  .dd-seg {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--bg-well);
+    border: 1px solid var(--border-subtle);
+    box-shadow: inset 0 1.5px 3px 0 var(--well-shadow-color);
+    user-select: none;
+  }
+
+  .dd-seg-pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--surface));
+    box-shadow:
+      inset 0 1px 0 0 var(--btn-specular-color),
+      0 1px 2px 0 var(--btn-drop-color);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dd-seg-pill {
+      transition:
+        transform 260ms var(--spring-glide),
+        width 220ms var(--ease-out-expo),
+        height 220ms var(--ease-out-expo),
+        opacity 120ms ease;
+    }
+  }
+
+  .dd-seg-btn {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-block-size: 24px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    transition: color 130ms ease;
+  }
+
+  .dd-seg.sm .dd-seg-btn {
+    min-block-size: 22px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .dd-seg-btn svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+
+  @media (hover: hover) {
+    .dd-seg-btn:hover:not(:disabled):not(.on) {
+      color: var(--fg-2);
+    }
+  }
+
+  .dd-seg-btn.on {
+    color: var(--fg);
+  }
+
+  .dd-seg-btn.on svg {
+    color: var(--accent-fg);
+  }
+
+  @media (forced-colors: active) {
+    .dd-seg-btn.on {
+      outline: 1px solid Highlight;
+    }
+  }
+
+  /* ========================================================= Cursor-Tracked Spotlight Card */
+  .dd-spotlight-card {
+    --spot-opacity: 0;
+    border-radius: var(--radius-lg);
+    border: 1px solid transparent;
+    background:
+      linear-gradient(180deg in oklab, var(--surface-elevated), var(--surface)) padding-box,
+      radial-gradient(
+        210px circle at var(--spot-x, 50%) var(--spot-y, 0%) in oklab,
+        color-mix(in oklab, var(--accent) calc(var(--spot-opacity) * 72%), var(--border-card)),
+        color-mix(in oklab, var(--accent-2) calc(var(--spot-opacity) * 44%), var(--border-card)) 46%,
+        var(--border-card) 82%
+      ) border-box;
+    box-shadow:
+      inset 0 1px 0 0 var(--card-specular-color),
+      0 1px 2px 0 var(--card-drop-color);
+    transition: --spot-opacity 180ms ease, box-shadow 180ms ease;
+  }
+
+  @media (hover: hover) {
+    .dd-spotlight-card:hover {
+      --spot-opacity: 1;
+    }
+  }
+
+  .dd-spotlight-card.active,
+  .dd-spotlight-card[data-active="true"] {
+    background:
+      linear-gradient(
+        180deg in oklab,
+        color-mix(in oklab, var(--accent) 8%, var(--surface-elevated)),
+        var(--surface)
+      ) padding-box,
+      linear-gradient(
+        135deg in oklab,
+        var(--accent-border),
+        var(--accent-2-border) 55%,
+        var(--border-card)
+      ) border-box;
+  }
+
+  /* ========================================================= Stateful, Confirm, Scrub & Copy */
+  .dd-stateful-glyph.done {
+    color: var(--accent-fg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dd-stateful-btn.is-error {
+      animation: dd-error-shake 260ms ease;
+    }
+  }
+
+  .dd-confirm-btn {
+    transition:
+      padding 160ms var(--ease-out-expo),
+      color 140ms ease,
+      box-shadow 140ms ease,
+      transform 120ms var(--ease-out-expo);
+  }
+
+  .dd-scrub {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-block-size: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background:
+      linear-gradient(
+        90deg in oklab,
+        color-mix(in oklab, var(--accent-2) 13%, transparent) 0 var(--fill, 0%),
+        transparent var(--fill, 0%) 100%
+      ),
+      var(--bg-well);
+    box-shadow: inset 0 1.5px 3px 0 var(--well-shadow-color);
+    cursor: ew-resize;
+    user-select: none;
+    overflow: hidden;
+  }
+
+  .dd-scrub.is-scrubbing,
+  .dd-scrub:focus-visible {
+    border-color: var(--accent-2-border);
+    outline: 2px solid color-mix(in oklab, var(--accent-2) 38%, transparent);
+    outline-offset: 0;
+  }
+
+  .dd-scrub.is-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .dd-scrub-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dd-scrub-val {
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg);
+    white-space: nowrap;
+  }
+
+  .dd-scrub-val small {
+    margin-inline-start: 2px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .dd-scrub-input {
+    width: 68px !important;
+    min-block-size: 22px !important;
+    height: 22px !important;
+    padding: 0 4px !important;
+    text-align: right;
+    font-size: var(--text-xs);
+  }
+
+  /* Copy Button: Stacked Icon Swap + Opacity-Toggled Live Region Bubble */
+  .dd-copy-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .dd-copy-btn {
+    min-inline-size: 24px;
+    min-block-size: 24px;
+  }
+
+  .dd-icon-swap {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .dd-icon-swap > * {
+    grid-area: 1 / 1;
+    transition: opacity 150ms ease, transform 180ms var(--spring-snappy);
+  }
+
+  .dd-copy-btn .dd-icon-check {
+    opacity: 0;
+    color: var(--accent-fg);
+    transform: scale(0.5);
+  }
+
+  .dd-copy-btn[data-copied="true"] .dd-icon-copy {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+
+  .dd-copy-btn[data-copied="true"] .dd-icon-check {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* Shown/hidden strictly via `opacity` (never `display:none`/`visibility:hidden`)
+     so assistive technologies announce the status update reliably. */
+  .dd-copy-status {
+    position: absolute;
+    inset-block-end: calc(100% + 5px);
+    inset-inline-end: 0;
+    z-index: 40;
+    padding: 2px 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--accent-border);
+    background: var(--surface-elevated);
+    color: var(--accent-fg);
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+
+  .dd-copy-status.is-visible {
+    opacity: 1;
+  }
+
+  /* ========================================================= Native <dialog> & Top-Layer Popups */
+  .dlg-native {
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    max-inline-size: min(94vw, 920px);
+    max-block-size: calc(100dvh - 48px);
+    color: var(--fg);
+    background: var(--surface);
+    box-shadow: 0 20px 56px var(--overlay-shadow-color);
+    opacity: 0;
+    transition-property: opacity, transform, overlay, display;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-exit);
+    transition-behavior: allow-discrete;
+  }
+
+  .dlg-native.mcp-dialog,
+  .dlg-native.set-dialog,
+  .dlg-native.wp-dialog {
+    padding: 20px 22px 22px;
+  }
+
+  .dlg-native.dlg {
+    padding: 18px 20px;
+  }
+
+  .dlg-native:modal {
+    overscroll-behavior: contain;
+  }
+
+  /* When `<ModalSurface>` wraps a child that already owns `.palette` / `.avdw` / `.dlg`
+     frame chrome, avoid double borders/shadows on the outer `<dialog>`. */
+  .dlg-native:not(.palette):not(.avdw):not(.dlg):has(> .palette, > .avdw, > .dlg) {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    max-inline-size: none;
+    overflow: visible;
+  }
+
+  .dlg-native[open] {
+    opacity: 1;
+    transition-duration: 200ms;
+    transition-timing-function: var(--ease-smooth-out);
+  }
+
+  @starting-style {
+    .dlg-native[open] {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dlg-native {
+      transform: translateY(-4px) scale(0.975);
+    }
+    .dlg-native[open] {
+      transform: none;
+    }
+    @starting-style {
+      .dlg-native[open] {
+        transform: translateY(-6px) scale(0.965);
+      }
+    }
+  }
+
+  .dlg-native::backdrop {
+    background: var(--overlay-scrim);
+    backdrop-filter: none;
+    overflow: hidden;
+    overscroll-behavior: contain;
+    opacity: 0;
+    transition-property: opacity, overlay, display;
+    transition-duration: 160ms;
+    transition-timing-function: ease;
+    transition-behavior: allow-discrete;
+  }
+
+  .dlg-native[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .dlg-native[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  /* Singleton Tooltip (`TipHost`): GPU translate3d + warm toolbar glide */
+  .tip {
+    position: fixed;
+    inset: auto;
+    left: 0;
+    top: 0;
+    margin: 0;
+    z-index: 90;
+    max-width: 280px;
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--surface));
+    box-shadow:
+      0 0 0 1px var(--btn-ring-color),
+      inset 0 1px 0 0 var(--card-specular-color),
+      0 8px 24px var(--overlay-shadow-color);
+    color: var(--fg);
+    font-size: 11.5px;
+    line-height: 1.4;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tip.is-moving {
+      transition: transform 150ms var(--ease-smooth-out);
+    }
+  }
+
+  /* Custom Select Popup (`.emu-select-pop`) */
+  .emu-select {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    height: 30px;
+    padding: 0 8px;
+    color: var(--fg);
+    text-align: left;
+  }
+
+  .emu-select > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .emu-select svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--muted);
+  }
+
+  .emu-select.empty > span {
+    color: var(--muted);
+  }
+
+  .emu-select-pop {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 4px;
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--surface));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow:
+      0 0 0 1px var(--btn-ring-color),
+      inset 0 1px 0 0 var(--card-specular-color),
+      0 18px 40px var(--overlay-shadow-color);
+    transform-origin: top left;
+  }
+
+  .emu-select-pop[data-side="top"] {
+    transform-origin: bottom left;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .emu-select-pop {
+      animation: emu-select-in 140ms var(--ease-out-expo);
+    }
+  }
+
+  .emu-select-list {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .emu-select-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: var(--radius-md);
+    color: var(--fg-2);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .emu-select-opt-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .emu-select-opt > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--accent-fg);
+  }
+
+  .emu-select-opt[aria-selected="true"] {
+    background: var(--accent-glow);
+    color: var(--fg);
+  }
+
+  .emu-select-opt.active {
+    background: var(--contact-bg);
+    color: var(--fg);
+  }
+
+  .emu-select-opt.active[aria-selected="true"] {
+    background: var(--accent-glow);
+    box-shadow: inset 0 0 0 1px var(--accent-border);
+  }
+
+  /* ========================================================= Bento Grid, Double-Bezel & CAD Pins */
+  .bento-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    flex: none;
+  }
+
+  @media (max-width: 1180px) {
+    .bento-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .bento-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .bento-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 14px 16px;
+    border-radius: var(--radius-xl);
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .bento-card:not(.dd-spotlight-card) {
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--surface));
+    border: 1px solid var(--border-card);
+    box-shadow:
+      inset 0 1px 0 0 var(--card-specular-color),
+      0 1px 2px 0 var(--card-drop-color);
+  }
+
+  .bento-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .bento-metric-value,
+  .bento-value {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xl);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--fg);
+  }
+
+  .bento-meta,
+  .bento-sub {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+
+  .bento-spark {
+    display: block;
+    width: 100%;
+    height: 44px;
+    color: var(--accent-2);
+  }
+
+  /* Double-Bezel Architectural Inset Frame (Empty states & Reference Dropzones) */
+  .dd-inset-frame {
+    margin: 5px;
+    border-radius: var(--radius-lg);
+    border: 1px dashed var(--contact-border);
+    background: var(--bg-well);
+    box-shadow:
+      inset 0 1.5px 3px 0 var(--well-shadow-color),
+      0 0 0 4px var(--bg-alt),
+      0 0 0 5px var(--border-card);
+  }
+
+  /* Precision CAD Selection Frame + 4 Glowing Corner Anchor Pins */
+  .cad-selection-frame {
+    position: absolute;
+    pointer-events: none;
+    border: 1px solid var(--accent-2);
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.55),
+      inset 0 0 0 1px color-mix(in oklab, var(--accent-2) 22%, transparent);
+  }
+
+  .cad-selection-frame.emerald {
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.55),
+      inset 0 0 0 1px color-mix(in oklab, var(--accent) 22%, transparent);
+  }
+
+  .cad-selection-frame > .cad-pin {
+    position: absolute;
+    inline-size: 5px;
+    block-size: 5px;
+    background: color-mix(in oklab, var(--accent-2) 35%, #090b0f);
+    border: 1px solid var(--accent-2);
+    box-shadow: 0 0 5px color-mix(in oklab, var(--accent-2) 55%, transparent);
+  }
+
+  .cad-selection-frame.emerald > .cad-pin {
+    background: color-mix(in oklab, var(--accent) 35%, #090b0f);
+    border-color: var(--accent);
+    box-shadow: 0 0 5px color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+
+  .cad-pin.tl,
+  .cad-selection-frame > .cad-pin:nth-child(1) {
+    inset-block-start: -3px;
+    inset-inline-start: -3px;
+  }
+  .cad-pin.tr,
+  .cad-selection-frame > .cad-pin:nth-child(2) {
+    inset-block-start: -3px;
+    inset-inline-end: -3px;
+  }
+  .cad-pin.bl,
+  .cad-selection-frame > .cad-pin:nth-child(3) {
+    inset-block-end: -3px;
+    inset-inline-start: -3px;
+  }
+  .cad-pin.br,
+  .cad-selection-frame > .cad-pin:nth-child(4) {
+    inset-block-end: -3px;
+    inset-inline-end: -3px;
+  }
+}

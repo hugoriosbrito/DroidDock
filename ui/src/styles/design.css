@@ -1,0 +1,438 @@
+/* ==========================================================================
+   Design view. Precision CAD comparison stage, optical split curtain, tool rail.
+   Loaded by views/design.tsx inside `@layer views`. Zero `backdrop-filter`.
+   ========================================================================== */
+
+@layer views {
+  .dz-view {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 308px;
+    gap: calc(var(--spacing) * 3);
+  }
+
+  .dz-stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 4px 52px 4px 4px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .dz-empty {
+    position: absolute;
+    inset: 6px;
+    margin: 0;
+    height: auto;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+  }
+
+  /* Floating tool rail. Elevated dock, no GPU blur. */
+  .dz-rail {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 5px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-card);
+    background: linear-gradient(180deg in oklab, var(--surface-elevated), var(--surface));
+    box-shadow:
+      0 0 0 1px var(--btn-ring-color),
+      inset 0 1px 0 0 var(--card-specular-color),
+      0 12px 32px var(--overlay-shadow-color);
+    backdrop-filter: none;
+  }
+
+  .dz-rail-sep {
+    width: 16px;
+    height: 1px;
+    margin: 4px 0;
+    flex: none;
+    background: var(--border);
+  }
+
+  .dz-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: var(--radius-md);
+    border: 1px solid transparent;
+    color: var(--fg-2);
+    transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .dz-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  @media (hover: hover) {
+    .dz-icon:hover:not(:disabled) {
+      background: var(--contact-bg);
+      color: var(--fg);
+    }
+    .dz-icon.danger:hover:not(:disabled) {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+  }
+
+  .dz-icon.on,
+  .dz-icon[aria-pressed="true"] {
+    color: var(--accent-fg);
+    background: var(--accent-glow);
+    border-color: var(--accent-border);
+    box-shadow: inset 0 1px 2px var(--press-shadow-color);
+  }
+
+  /* Optical Emerald/Cyan Split-Curtain Bar + Tactile Center Pill Handle */
+  .dz-split-line,
+  .dz-curtain {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    pointer-events: none;
+    background: var(--duotone-gradient);
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.55),
+      0 0 12px color-mix(in oklab, var(--accent-2) 48%, transparent);
+  }
+
+  .dz-split-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 36px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-2-border);
+    background: linear-gradient(180deg in oklab, #1c2430, #10141b);
+    color: #edf2f7;
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.72),
+      inset 0 1px 0 rgb(255 255 255 / 0.16),
+      0 4px 12px rgb(0 0 0 / 0.55);
+  }
+
+  /* Right Inspector Column */
+  .dz-side {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 3);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    contain: layout style paint;
+    padding-right: 2px;
+  }
+
+  .dz-side-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dz-side-head .dz-icon:last-child {
+    margin-left: auto;
+  }
+
+  .dz-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    user-select: none;
+  }
+
+  .dz-count {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Dropzone Card (compatible with `.dd-inset-frame`) */
+  .dz-drop {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    padding: 18px 14px;
+    border: 1px dashed var(--contact-border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-well);
+    color: var(--muted);
+    text-align: center;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  }
+
+  .dz-drop svg {
+    width: 17px;
+    height: 17px;
+    color: var(--muted);
+  }
+
+  .dz-drop b {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--fg-2);
+  }
+
+  .dz-drop small {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  @media (hover: hover) {
+    .dz-drop:hover:not(:disabled) {
+      border-color: var(--accent-border);
+    }
+    .dz-drop:hover:not(:disabled) b,
+    .dz-drop:hover:not(:disabled) svg {
+      color: var(--fg);
+    }
+  }
+
+  .dz-drop.drag {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+  }
+
+  .dz-drop.drag b,
+  .dz-drop.drag svg {
+    color: var(--accent-fg);
+  }
+
+  .dz-refs {
+    flex: none;
+    max-height: 190px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .dz-refs .vw-row {
+    flex-wrap: nowrap;
+  }
+
+  .dz-refs .vw-row-main {
+    flex: 1 1 auto;
+  }
+
+  .dz-refs .dz-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .dz-sec {
+    display: grid;
+    gap: 8px;
+    align-content: start;
+  }
+
+  .dz-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .dz-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .dz-note {
+    margin: 0;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .dz-note.mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dz-note.warn {
+    color: var(--warn);
+  }
+
+  .dz-note.danger {
+    color: var(--danger);
+  }
+
+  .dz-pick {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 11px;
+    color: var(--fg-2);
+  }
+
+  .dz-pick i {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    display: inline-block;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+  }
+
+  .dz-seg {
+    display: inline-flex;
+    padding: 2px;
+    gap: 2px;
+    background: var(--bg-well);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 1.5px 3px 0 var(--well-shadow-color);
+  }
+
+  .dz-seg button {
+    padding: 3px 10px;
+    border-radius: calc(var(--radius-md) - 2px);
+    font-size: 11px;
+    color: var(--fg-2);
+  }
+
+  .dz-seg button.on {
+    background: var(--surface-elevated);
+    box-shadow: 0 1px 2px var(--btn-drop-color);
+    color: var(--accent-fg);
+  }
+
+  /* Five comparison modes in one even icon-only segmented row. */
+  .dz-mode {
+    min-width: 0;
+  }
+
+  .dz-mode .dd-seg {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .dz-mode .dd-seg-btn {
+    min-width: 0;
+    min-block-size: 28px;
+    padding: 0;
+  }
+
+  .dz-mode .dd-seg-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .dz-mode-active {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--accent-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Dismissible capture error banner. */
+  .dz-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 7px 8px 7px 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-alt);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--fg-2);
+  }
+
+  .dz-banner > svg {
+    flex: none;
+    margin-top: 1px;
+  }
+
+  .dz-banner > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .dz-banner.error {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .dz-banner-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-sm);
+    color: inherit;
+    opacity: 0.75;
+  }
+
+  @media (hover: hover) {
+    .dz-banner-close:hover {
+      opacity: 1;
+      background: var(--contact-bg);
+    }
+  }
+
+  .dz-banner-close:focus-visible {
+    outline: 2px solid color-mix(in oklab, currentColor 45%, transparent);
+    outline-offset: 1px;
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dz-spin {
+      animation: dz-spin 900ms linear infinite;
+    }
+  }
+
+  @keyframes dz-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @media (hover: hover) {
+    .dz-seg button:hover:not(:disabled):not(.on) {
+      color: var(--fg);
+    }
+  }
+
+  @media (max-width: 980px) {
+    .dz-view {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+    .dz-side {
+      max-height: 44vh;
+    }
+  }
+}

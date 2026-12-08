@@ -1,0 +1,433 @@
+/* ============================================================================
+   Live view: 60 FPS mirror stage, action bar, hardware key strip, and the
+   five-tab right inspector rail. Loaded by views/live.tsx inside `@layer views`.
+
+   The phone frame is sized by CSS alone. `stage.tsx` only publishes the device
+   aspect ratio as `--phone-aspect`; the surface takes the full stage height,
+   derives its width from that ratio and clamps itself to the stage width, so a
+   zero or late measurement can never collapse the screen into a sliver.
+   ========================================================================== */
+
+@layer views {
+  .lv-live {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 336px);
+    /* Every row sizes to zero so the rail's content can only scroll, never
+       stretch the grid past the workspace. */
+    grid-auto-rows: minmax(0, 1fr);
+    gap: calc(var(--spacing) * 3);
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .lv-main {
+    grid-row: 1;
+    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 2);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* ------------------------------------------------------------ action bar */
+  .lv-actionbar {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    flex-wrap: wrap;
+    flex: none;
+    min-height: 30px;
+  }
+
+  .lv-action-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .lv-record-path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .lv-action-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex: none;
+  }
+
+  .lv-fps {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .lv-fps[data-live="true"] {
+    border-color: var(--accent-2-border);
+    color: var(--accent-2-fg);
+  }
+
+  /* ---------------------------------------------------------------- stage */
+  .lv-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .lv-stage > .capture-stage {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+  }
+
+  .lv-stage .capture-surface {
+    flex: 0 0 auto;
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: var(--phone-aspect, 9 / 20);
+    transition: width 180ms cubic-bezier(0.23, 1, 0.32, 1), height 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .lv-stage .capture-surface.landscape {
+    width: 100%;
+    height: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lv-stage .capture-surface {
+      transition: none;
+    }
+  }
+
+  .lv-stage .capture-surface.bare {
+    min-width: 0;
+  }
+
+  .lv-stage .mirror-viewport {
+    width: 100%;
+    height: 100%;
+  }
+
+  .lv-stage .mirror-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+  }
+
+  /* Wordmark centred in the idle frame. */
+  .lv-stage .mirror-empty {
+    gap: 8px;
+    padding: 20px;
+  }
+
+  .lv-stage .mirror-empty-icon {
+    display: none;
+  }
+
+  .lv-stage .mirror-empty b {
+    font-size: var(--text-2xl);
+    font-weight: 700;
+    letter-spacing: var(--tracking-tight);
+    color: #9fb0c3;
+  }
+
+  .lv-stage .mirror-empty small {
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: #7b8da1;
+  }
+
+  /* --------------------------------------------------------- hardware keys */
+  .lv-keysbar {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    flex-wrap: wrap;
+    flex: none;
+  }
+
+  .lv-keys {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .lv-key {
+    min-block-size: 26px;
+    height: 26px;
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .lv-key[data-group-start="true"] {
+    margin-inline-start: 8px;
+    position: relative;
+  }
+
+  .lv-key[data-group-start="true"]::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -6px;
+    inset-block: 5px;
+    width: 1px;
+    background: var(--border);
+  }
+
+  .lv-timeline-toggle {
+    flex: none;
+    height: 26px;
+    min-block-size: 26px;
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .lv-timeline-toggle [class*="lucide-chevron"] {
+    transition: transform 160ms var(--ease-out-expo);
+  }
+
+  .lv-timeline-toggle.open [class*="lucide-chevron"] {
+    transform: rotate(90deg);
+  }
+
+  .lv-timeline-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-well);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lv-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 12px;
+    max-height: 132px;
+    overflow-y: auto;
+    border-left: 2px solid var(--accent);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: none;
+    font-size: 11px;
+    color: var(--fg-2);
+  }
+
+  .lv-timeline-item {
+    position: relative;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .lv-timeline-item::before {
+    content: "";
+    position: absolute;
+    left: -10px;
+    top: 6px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .lv-timeline-empty {
+    color: var(--muted);
+    font-style: italic;
+  }
+
+  /* ------------------------------------------------------------------ rail */
+  .lv-rail {
+    grid-row: 1;
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding-left: calc(var(--spacing) * 3);
+    border-left: 1px solid var(--border-subtle);
+    contain: layout style paint;
+  }
+
+  .lv-rail > .dd-seg {
+    width: 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    flex: none;
+    min-height: 30px;
+  }
+
+  .lv-rail > .dd-seg > .dd-seg-btn {
+    flex: 1 1 0%;
+    min-width: 0;
+    padding: 0 6px;
+    font-size: 11.5px;
+    min-height: 28px;
+  }
+
+  .lv-rail > .dd-seg > .dd-seg-btn > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lv-rail-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 4);
+    padding: calc(var(--spacing) * 3) 4px calc(var(--spacing) * 3) 0;
+  }
+
+  /* Rail sections */
+  .lv-section {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 2);
+    min-width: 0;
+  }
+
+  .lv-heading {
+    margin: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: calc(var(--spacing) * 2);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: var(--tracking-tight);
+    color: var(--fg);
+  }
+
+  .lv-heading-value {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-2-fg);
+  }
+
+  .lv-note {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+
+  .lv-note.lv-danger {
+    color: var(--danger);
+  }
+
+  .lv-section > .emu-btn {
+    align-self: flex-start;
+  }
+
+  .lv-section > .emu-btn.full {
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .lv-section .toggle-row {
+    padding: 5px 0;
+  }
+
+  .lv-deeplink {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+  }
+
+  .lv-deeplink input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .lv-deeplink .emu-btn {
+    flex: none;
+  }
+
+  .lv-geo {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: calc(var(--spacing) * 2);
+  }
+
+  /* Inspector quick jumps: even two-by-two grid, never an orphaned last row. */
+  .lv-quick-bar {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .lv-quick {
+    justify-content: flex-start;
+    min-block-size: 28px;
+    height: 28px;
+    font-size: 11px;
+  }
+
+  /* ---------------------------------------------------------- responsiveness
+     Below about 1180px of window the rail narrows to make room for the phone;
+     it keeps its full height, so the stage never gets squeezed sideways. */
+  @media (max-width: 1180px) {
+    .lv-live {
+      grid-template-columns: minmax(0, 1fr) minmax(272px, 300px);
+    }
+
+    .lv-rail {
+      padding-left: calc(var(--spacing) * 2);
+    }
+  }
+}
