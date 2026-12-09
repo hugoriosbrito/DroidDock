@@ -2,6 +2,7 @@
   "name": "droiddock",
   "version": "0.2.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "description": "DroidDock - Android desktop companion built on scrcpy and adb",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
