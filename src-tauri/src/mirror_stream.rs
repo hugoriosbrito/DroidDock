@@ -451,6 +451,21 @@ pub(crate) fn stop_canvas_mirror_for(owner: &str, app: Option<&AppHandle>) -> bo
     true
 }
 
+pub(crate) fn stop_canvas_mirror_for_serial(serial: &str, app: Option<&AppHandle>) -> bool {
+    let taken = active_slot().lock().ok().and_then(|mut guard| {
+        if guard.as_ref().map(|s| s.serial == serial).unwrap_or(false) {
+            guard.take()
+        } else {
+            None
+        }
+    });
+    let Some(active) = taken else {
+        return false;
+    };
+    teardown_active_stream(active, app);
+    true
+}
+
 /// Sends a hardware button (`home`, `back`, `apps`/`recents`, `power`, `volume_up`,
 /// `volume_down`, `notifications`, `rotate`) over the active `<1 ms` control channel.
 pub(crate) fn try_send_control_key(serial: &str, key: &str) -> bool {

@@ -793,7 +793,9 @@ pub(crate) struct RelayDialState {
 #[derive(Clone)]
 struct PersistentRelayHandle {
     local_addr: String,
+    stop: Arc<AtomicBool>,
     last_dial: Arc<Mutex<RelayDialState>>,
+    active_sockets: Arc<Mutex<Vec<(TcpStream, TcpStream)>>>,
 }
 
 /// Finds the best local IPv4 interface whose subnet directly contains `target_ip`.
@@ -1199,18 +1201,39 @@ pub(crate) fn ensure_persistent_wifi_relay(
 
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let local_addr = listener.local_addr()?.to_string();
+    listener.set_nonblocking(true)?;
+    let stop = Arc::new(AtomicBool::new(false));
     let last_dial = Arc::new(Mutex::new(RelayDialState {
         used_lan_ip: Some(bind_iface.ip),
         ..Default::default()
     }));
+    let active_sockets: Arc<Mutex<Vec<(TcpStream, TcpStream)>>> = Arc::new(Mutex::new(Vec::new()));
 
+    let stop_bg = Arc::clone(&stop);
     let dial_bg = Arc::clone(&last_dial);
+    let sockets_bg = Arc::clone(&active_sockets);
     thread::spawn(move || {
-        for incoming in listener.incoming() {
-            let Ok(local) = incoming else { break };
+        loop {
+            if stop_bg.load(Ordering::Relaxed) {
+                break;
+            }
+            let local = match listener.accept() {
+                Ok((sock, _)) => sock,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                Err(_) => break,
+            };
+            let _ = local.set_nonblocking(false);
             let _ = local.set_nodelay(true);
             let dial_slot = Arc::clone(&dial_bg);
+            let stop_conn = Arc::clone(&stop_bg);
+            let sockets_conn = Arc::clone(&sockets_bg);
             thread::spawn(move || {
+                if stop_conn.load(Ordering::Relaxed) {
+                    return;
+                }
                 if let Ok(mut st) = dial_slot.lock() {
                     st.attempted = true;
                     st.connected = false;
@@ -1220,8 +1243,18 @@ pub(crate) fn ensure_persistent_wifi_relay(
                 }
                 match connect_tcp_bound(target, Some(bind_iface), Duration::from_secs(5)) {
                     Ok(remote) => {
+                        if stop_conn.load(Ordering::Relaxed) {
+                            let _ = local.shutdown(Shutdown::Both);
+                            let _ = remote.shutdown(Shutdown::Both);
+                            return;
+                        }
                         if let Ok(mut st) = dial_slot.lock() {
                             st.connected = true;
+                        }
+                        if let (Ok(l_ref), Ok(r_ref)) = (local.try_clone(), remote.try_clone()) {
+                            if let Ok(mut list) = sockets_conn.lock() {
+                                list.push((l_ref, r_ref));
+                            }
                         }
                         pump_bidirectional(local, remote, Duration::from_millis(500));
                     }
@@ -1242,12 +1275,78 @@ pub(crate) fn ensure_persistent_wifi_relay(
             target,
             PersistentRelayHandle {
                 local_addr: local_addr.clone(),
+                stop,
                 last_dial: Arc::clone(&last_dial),
+                active_sockets,
             },
         );
     }
 
     Ok((local_addr, last_dial))
+}
+
+fn shutdown_relay_handle(handle: PersistentRelayHandle) {
+    handle.stop.store(true, Ordering::Relaxed);
+    if let Ok(mut list) = handle.active_sockets.lock() {
+        for (local, remote) in list.drain(..) {
+            let _ = local.shutdown(Shutdown::Both);
+            let _ = remote.shutdown(Shutdown::Both);
+        }
+    }
+}
+
+/// Stops and removes any active persistent Wi-Fi relay matching `addr` (either
+/// its `127.0.0.1:<port>` loopback serial or its remote `ip:port` target).
+pub(crate) fn stop_persistent_wifi_relay(addr: &str) -> bool {
+    let needle = addr.trim();
+    if needle.is_empty() {
+        return false;
+    }
+    let Some(map) = ACTIVE_WIFI_RELAYS.get() else {
+        return false;
+    };
+    let removed: Vec<PersistentRelayHandle> = match map.lock() {
+        Ok(mut guard) => {
+            let keys: Vec<SocketAddrV4> = guard
+                .iter()
+                .filter(|(target, handle)| handle.local_addr == needle || target.to_string() == needle)
+                .map(|(target, _)| *target)
+                .collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        }
+        Err(_) => Vec::new(),
+    };
+    let any = !removed.is_empty();
+    for handle in removed {
+        shutdown_relay_handle(handle);
+    }
+    any
+}
+
+/// Stops any older persistent relays targeting the same phone IP on a different
+/// port (e.g. after Android rotated its Wireless Debugging port) and returns
+/// their loopback `127.0.0.1:<port>` addresses so ADB can disconnect them cleanly.
+pub(crate) fn stop_stale_relays_for_ip(target_ip: Ipv4Addr, keep_target: SocketAddrV4) -> Vec<String> {
+    let Some(map) = ACTIVE_WIFI_RELAYS.get() else {
+        return Vec::new();
+    };
+    let removed: Vec<PersistentRelayHandle> = match map.lock() {
+        Ok(mut guard) => {
+            let keys: Vec<SocketAddrV4> = guard
+                .iter()
+                .filter(|(target, _)| *target.ip() == target_ip && **target != keep_target)
+                .map(|(target, _)| *target)
+                .collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        }
+        Err(_) => Vec::new(),
+    };
+    let mut old_addrs = Vec::with_capacity(removed.len());
+    for handle in removed {
+        old_addrs.push(handle.local_addr.clone());
+        shutdown_relay_handle(handle);
+    }
+    old_addrs
 }
 
 /// Formats a clear Portuguese error explaining why a wireless ADB TCP dial
@@ -1489,5 +1588,29 @@ mod tests {
 
         let _ = tx.send(());
         let _ = holder.join();
+    }
+
+    #[test]
+    fn persistent_wifi_relay_can_be_stopped_by_local_addr_or_stale_ip() {
+        let iface = LocalIpv4Iface {
+            ip: Ipv4Addr::LOCALHOST,
+            mask: Ipv4Addr::new(255, 0, 0, 0),
+            if_index: 0,
+        };
+        let target_a = SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 77), 41111);
+        let target_b = SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 77), 42222);
+
+        let (local_a, _) = ensure_persistent_wifi_relay(target_a, iface).expect("relay a");
+        let (local_b, _) = ensure_persistent_wifi_relay(target_b, iface).expect("relay b");
+        assert_ne!(local_a, local_b);
+
+        // Rotating port on the same IP retires the stale relay on target_a.
+        let stale = stop_stale_relays_for_ip(*target_b.ip(), target_b);
+        assert_eq!(stale, vec![local_a.clone()]);
+        assert!(!stop_persistent_wifi_relay(&local_a));
+
+        // Direct stop by local loopback address stops target_b.
+        assert!(stop_persistent_wifi_relay(&local_b));
+        assert!(!stop_persistent_wifi_relay(&local_b));
     }
 }

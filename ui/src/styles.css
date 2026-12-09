@@ -494,10 +494,66 @@
 
   .device-picker-menu .picker-running-label {
     flex: none;
-    padding: 0 8px;
+    padding: 0 2px;
     font-size: 11px;
     color: var(--ok-fg);
     font-weight: 500;
+  }
+
+  /* Unified full-width AVD action row inside the DevicePicker popover:
+     icon, AVD name, API target, and trailing Start cue share one surface. */
+  .device-picker-menu button.picker-avd-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: var(--radius-md);
+    font-size: var(--text-xs);
+    color: var(--fg-2);
+    text-align: left;
+    transition: background-color 120ms ease, color 120ms ease, transform 100ms ease-out;
+  }
+
+  .device-picker-menu button.picker-avd-btn:active:not(:disabled) {
+    transform: scale(0.99);
+  }
+
+  .device-picker-menu button.picker-avd-btn .picker-avd-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  .device-picker-menu button.picker-avd-btn .picker-avd-meta {
+    margin-left: auto;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  .device-picker-menu .picker-start-cue {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 8px;
+    margin-left: 4px;
+    border-left: 1px solid var(--border-subtle);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--fg-2);
+    transition: color 120ms ease;
+  }
+
+  @media (hover: hover) {
+    .device-picker-menu button.picker-avd-btn:hover:not(:disabled) .picker-start-cue {
+      color: var(--accent-fg);
+    }
   }
 
   .device-picker-foot {

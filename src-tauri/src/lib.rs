@@ -210,6 +210,7 @@ struct MirrorSession {
     /// Label of the window the surface is reparented into. Closing the Studio
     /// must not tear down a session that belongs to the main window.
     owner: String,
+    serial: String,
     pid: u32,
 }
 
@@ -831,7 +832,7 @@ fn start_mirror(
     let _ = window.set_always_on_top(options.always_on_top);
     let visible = embedded && bounds.is_paintable();
     *state.session.lock().map_err(|_| error("Sessao de espelhamento indisponivel"))? =
-        Some(MirrorSession { child, hwnd, embedded, bounds, visible, suspended: false, owner, pid });
+        Some(MirrorSession { child, hwnd, embedded, bounds, visible, suspended: false, owner, serial, pid });
     watch_session(app.clone(), pid);
     Ok(MirrorStarted { pid, command: args, embedded })
 }
@@ -2356,6 +2357,13 @@ fn wifi_connect(address: String, state: tauri::State<'_, AppState>) -> Result<St
         || lower.contains("unable to")
         || lower.contains("connection refused");
     if !failed && (lower.contains("connected to") || lower.contains("already connected")) {
+        if let Ok(target_v4) = address.parse::<std::net::SocketAddrV4>() {
+            if !target_v4.ip().is_loopback() {
+                for stale_local in mdns_wifi::stop_stale_relays_for_ip(*target_v4.ip(), target_v4) {
+                    let _ = run_adb_with_timeout(&state, &["disconnect", &stale_local], Duration::from_secs(4));
+                }
+            }
+        }
         if adb_target != address {
             Ok(format!("connected to {address} (via {adb_target})"))
         } else {
@@ -2374,6 +2382,61 @@ fn wifi_connect(address: String, state: tauri::State<'_, AppState>) -> Result<St
         } else {
             out
         })
+    }
+}
+
+/// Disconnects a Wi-Fi ADB device (`adb disconnect <serial>`), tears down any
+/// local LAN-bound relay backing `127.0.0.1:<port>`, and stops any live mirror
+/// or logcat stream attached to that exact serial.
+#[tauri::command(async)]
+fn wifi_disconnect(
+    serial: String,
+    state: tauri::State<'_, AppState>,
+    app: AppHandle,
+) -> Result<String, String> {
+    let serial = serial.trim().to_owned();
+    if serial.is_empty() {
+        return Err("Informe o dispositivo para desconectar.".to_owned());
+    }
+
+    mirror_stream::stop_canvas_mirror_for_serial(&serial, Some(&app));
+
+    let legacy_matches = state
+        .session
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|s| s.serial == serial))
+        .unwrap_or(false);
+    if legacy_matches {
+        stop_session(&state, &app);
+    }
+
+    let logcat_matches = state
+        .logcat
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|s| s.serial == serial))
+        .unwrap_or(false);
+    if logcat_matches {
+        stop_logcat_stream(&state);
+    }
+
+    mdns_wifi::stop_persistent_wifi_relay(&serial);
+
+    match run_adb_with_timeout(&state, &["disconnect", &serial], Duration::from_secs(6)) {
+        Ok(out) => Ok(if out.is_empty() {
+            format!("disconnected {serial}")
+        } else {
+            out
+        }),
+        Err(err) => {
+            let lower = err.to_ascii_lowercase();
+            if lower.contains("no such device") || lower.contains("disconnected") {
+                Ok(format!("disconnected {serial}"))
+            } else {
+                Err(err)
+            }
+        }
     }
 }
 
@@ -3002,7 +3065,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_devices, device_info, start_mirror, stop_mirror, start_logcat, stop_logcat, set_mirror_bounds,
             send_key, screenshot, pick_apk, install_apk, connect_wifi, open_studio,
-            wifi_pairing_service, wifi_connect_services, wifi_pair, wifi_connect,
+            wifi_pairing_service, wifi_connect_services, wifi_pair, wifi_connect, wifi_disconnect,
             save_profile, load_profiles, studio_bootstrap, display_geometry,
             mirror_running, mirror_fps, mirror_renderer, window_command, resume_mirror_surface,
             float_window, start_replay, stop_replay, replay_status, save_replay,

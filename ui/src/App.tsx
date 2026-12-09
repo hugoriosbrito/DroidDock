@@ -1157,6 +1157,41 @@ function AppInner() {
     [emuNames, notify, refreshDevices, t]
   );
 
+  const disconnectDevice = useCallback(
+    async (target: string) => {
+      if (!target) return;
+      stoppingInFlightRef.current.add(target);
+      setStoppingTargets((current) => new Set(current).add(target));
+      if (target === serial && mirroring) {
+        stoppingMirrorRef.current = true;
+        setMirroring(false);
+        setCanvasStream(null);
+        window.setTimeout(() => {
+          stoppingMirrorRef.current = false;
+        }, 600);
+      }
+      try {
+        await api.wifiDisconnect(target);
+        notify('info', t('Device disconnected.'));
+        void refreshDevices();
+        window.setTimeout(() => void refreshDevices(), 600);
+      } catch (issue) {
+        notify('error', `${t('Disconnect')}: ${String(issue)}`);
+      } finally {
+        stoppingInFlightRef.current.delete(target);
+        window.setTimeout(() => {
+          setStoppingTargets((current) => {
+            if (!current.has(target)) return current;
+            const next = new Set(current);
+            next.delete(target);
+            return next;
+          });
+        }, 400);
+      }
+    },
+    [mirroring, notify, refreshDevices, serial, t]
+  );
+
   const deleteAvd = useCallback(
     async (name: string) => {
       const out = await guard(t('Delete {name}', { name }), () => api.deleteAvd(name));
@@ -1578,6 +1613,8 @@ function AppInner() {
             onLoadImages={() => void loadImages()}
             onStartAvd={(name, headless) => void startAvd(name, headless)}
             onStopAvd={(target, avdName) => void stopAvd(target, avdName)}
+            onDisconnectDevice={(target) => void disconnectDevice(target)}
+            onStopMirror={() => void toggleMirror()}
             onDeleteAvd={(name) => void deleteAvd(name)}
             onBusy={setBusy}
             onCreateAvd={(name, image, dev) => void createAvd(name, image, dev)}
@@ -1639,6 +1676,7 @@ function AppInner() {
       onSelectSerial={setSerial}
       onStartAvd={(name, headless) => void startAvd(name, headless)}
       onStopAvd={(target) => void stopAvd(target)}
+      onDisconnectDevice={(target) => void disconnectDevice(target)}
       onPairWifi={() => setWifiOpen(true)}
       onRefreshDevices={() => void refreshDevices()}
       onWindow={(action) => void windowAction(action)}

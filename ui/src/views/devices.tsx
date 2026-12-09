@@ -5,7 +5,7 @@
    carries a one-click Live action. */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Check, LoaderCircle, Monitor, Play, Plus, SquareStack, Trash2, Wifi, Zap
+  Check, LoaderCircle, Monitor, Play, Plus, Square, SquareStack, Trash2, Unlink, Wifi, X, Zap
 } from 'lucide-react';
 import { ConfirmAction, Empty, SearchField, SpotlightSurface } from '../components/kit';
 import { AvdWizard, categoryIcon } from '../components/avdwizard';
@@ -31,6 +31,8 @@ export type DevicesProps = ViewProps & {
   onLoadImages: () => void;
   onStartAvd: (name: string, headless?: boolean) => void;
   onStopAvd: (serial: string, avdName?: string) => void;
+  onDisconnectDevice?: (serial: string) => void;
+  onStopMirror?: () => void;
   onDeleteAvd: (name: string) => void;
   onBusy: (label: string) => void;
   onCreateAvd: (name: string, image: string, device?: string) => void;
@@ -64,12 +66,18 @@ function isPlayStore(avd: Avd | undefined): boolean {
   return !!avd && /playstore/i.test(`${avd.target} ${avd.abi}`);
 }
 
-/** Human-friendly device state label (no raw ADB jargon like "offline"). */
-function stateLabel(state: string, isEmulator: boolean, booting: boolean, stopping = false): string {
-  if (stopping) return t('Stopping…');
+/** Human-friendly device state label. */
+function stateLabel(
+  state: string,
+  isEmulator: boolean,
+  booting: boolean,
+  stopping = false,
+  isWifi = false
+): string {
+  if (stopping) return isWifi ? t('Disconnecting…') : t('Stopping…');
   if (booting) return t('Starting…');
   if (state === 'device') return t('Running');
-  if (state === 'offline') return isEmulator ? t('Starting…') : t('Connecting…');
+  if (state === 'offline') return isEmulator ? t('Starting…') : isWifi ? t('Offline') : t('Connecting…');
   if (state === 'unauthorized') return t('Allow on device');
   return state ? state[0].toUpperCase() + state.slice(1) : t('Unknown');
 }
@@ -283,6 +291,7 @@ export function DevicesView(props: DevicesProps) {
             <ul className="dev-list">
               {deviceRows.map((device) => {
                 const isEmulator = device.serial.startsWith('emulator-');
+                const isWifi = !isEmulator && (device.transport === 'Wi-Fi' || device.serial.includes(':'));
                 const inferredName =
                   props.emuNames[device.serial] ||
                   (isEmulator && singleStartingName && !props.emuNames[device.serial] ? singleStartingName : '');
@@ -290,13 +299,16 @@ export function DevicesView(props: DevicesProps) {
                 const label = inferredName || device.model || device.serial;
                 const isSelected = device.serial === props.serial;
                 const stopping =
-                  isEmulator &&
-                  (stoppingTargets.has(device.serial) || (Boolean(inferredName) && stoppingTargets.has(inferredName)));
+                  stoppingTargets.has(device.serial) ||
+                  (isEmulator && Boolean(inferredName) && stoppingTargets.has(inferredName));
                 const booting =
                   !stopping &&
                   isEmulator &&
                   (device.state !== 'device' || bootingSerials.has(device.serial));
                 const running = device.state === 'device' && !booting && !stopping;
+                const wifiOffline = isWifi && !running && !stopping;
+                const showStateSpinner =
+                  stopping || booting || (!running && !isWifi && device.state === 'offline');
                 const Icon = categoryIcon(deviceCategory(device));
                 const rowClass = stopping
                   ? 'dev-row stopping'
@@ -307,7 +319,7 @@ export function DevicesView(props: DevicesProps) {
                       : 'dev-row';
                 return (
                   <li key={device.serial}>
-                    <SpotlightSurface active={isSelected && !booting && !stopping} className={rowClass}>
+                    <SpotlightSurface active={isSelected && running} className={rowClass}>
                       <span className="dev-ico" aria-hidden="true">
                         <Icon size={18} strokeWidth={1.75} />
                       </span>
@@ -316,19 +328,20 @@ export function DevicesView(props: DevicesProps) {
                           <b>{label}</b>
                           {isPlayStore(avd) ? <span className="dev-play">{t('Play')}</span> : null}
                           <span className={running ? 'dev-state run' : stopping ? 'dev-state stopping' : 'dev-state start'}>
-                            {!running ? <LoaderCircle size={11} className="spin" aria-hidden="true" /> : null}
-                            {stateLabel(device.state, isEmulator, booting, stopping)}
+                            {showStateSpinner ? <LoaderCircle size={11} className="spin" aria-hidden="true" /> : null}
+                            {stateLabel(device.state, isEmulator, booting, stopping, isWifi)}
                           </span>
                         </span>
                         <span className="dev-meta">
                           {stopping ? (
-                            <span>{t('Stopping emulator…')}</span>
+                            <span>{isWifi ? t('Disconnecting device…') : t('Stopping emulator…')}</span>
                           ) : booting ? (
                             <span>{t('Preparing Android system…')}</span>
                           ) : (
                             <>
                               <span className="mono">{device.serial}</span>
                               <span>{device.transport}</span>
+                              {wifiOffline && device.state === 'offline' ? <span>{t('Connection lost')}</span> : null}
                             </>
                           )}
                         </span>
@@ -336,12 +349,23 @@ export function DevicesView(props: DevicesProps) {
                       <span className="dev-row-actions">
                         {stopping ? (
                           <button type="button" className="emu-btn" disabled>
-                            <LoaderCircle size={13} className="spin" /> {t('Stopping…')}
+                            <LoaderCircle size={13} className="spin" /> {isWifi ? t('Disconnecting…') : t('Stopping…')}
                           </button>
                         ) : booting ? (
                           <button type="button" className="emu-btn" disabled>
                             <LoaderCircle size={13} className="spin" /> {t('Starting…')}
                           </button>
+                        ) : wifiOffline ? (
+                          props.onDisconnectDevice ? (
+                            <button
+                              type="button"
+                              className="emu-btn"
+                              data-tip={t('Cancel connection and remove')}
+                              onClick={() => props.onDisconnectDevice?.(device.serial)}
+                            >
+                              <X size={13} /> {t('Cancel')}
+                            </button>
+                          ) : null
                         ) : (
                           <>
                             {isSelected ? (
@@ -371,6 +395,26 @@ export function DevicesView(props: DevicesProps) {
                             >
                               <Monitor size={13} /> {t('Live')}
                             </button>
+                            {isSelected && props.mirroring && !isEmulator && !isWifi && props.onStopMirror ? (
+                              <button
+                                type="button"
+                                className="emu-btn"
+                                data-tip={t('Stop live mirror')}
+                                onClick={() => props.onStopMirror?.()}
+                              >
+                                <Square size={11} /> {t('Stop')}
+                              </button>
+                            ) : null}
+                            {isWifi && props.onDisconnectDevice ? (
+                              <button
+                                type="button"
+                                className="emu-btn"
+                                data-tip={t('Disconnect this Wi-Fi device')}
+                                onClick={() => props.onDisconnectDevice?.(device.serial)}
+                              >
+                                <Unlink size={12} /> {t('Disconnect')}
+                              </button>
+                            ) : null}
                           </>
                         )}
                         {isEmulator && !stopping ? (

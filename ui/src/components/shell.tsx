@@ -250,6 +250,7 @@ function DevicePicker(props: {
   onSelectSerial: (serial: string) => void;
   onStartAvd: (name: string, headless?: boolean) => void;
   onStopAvd: (serial: string) => void;
+  onDisconnectDevice?: (serial: string) => void;
   onPairWifi?: () => void;
   onManageDevices: () => void;
 }) {
@@ -381,12 +382,15 @@ function DevicePicker(props: {
               ) : (
                 props.devices.map((device) => {
                   const isEmulator = device.serial.startsWith('emulator-');
+                  const isWifi = !isEmulator && (device.transport === 'Wi-Fi' || device.serial.includes(':'));
+                  const isOffline = device.state !== 'device';
                   const isCurrent = device.serial === props.serial;
                   return (
                     <div className="menu-row" key={device.serial}>
                       <button
                         type="button"
                         className={isCurrent ? 'active' : undefined}
+                        disabled={isOffline}
                         onClick={() => {
                           props.onSelectSerial(device.serial);
                           setOpen(false);
@@ -394,8 +398,8 @@ function DevicePicker(props: {
                       >
                         <Smartphone size={13} />
                         <span>{props.emuNames[device.serial] || device.model || device.serial}</span>
-                        <small>{device.serial}</small>
-                        {isCurrent ? <Check size={13} className="picker-check" aria-hidden="true" /> : null}
+                        <small>{isOffline ? t('Offline') : device.serial}</small>
+                        {isCurrent && !isOffline ? <Check size={13} className="picker-check" aria-hidden="true" /> : null}
                       </button>
                       {isEmulator ? (
                         <button
@@ -407,6 +411,17 @@ function DevicePicker(props: {
                           }}
                         >
                           {t('Stop')}
+                        </button>
+                      ) : isWifi && props.onDisconnectDevice ? (
+                        <button
+                          type="button"
+                          className="emu-btn sm ghost"
+                          onClick={() => {
+                            props.onDisconnectDevice?.(device.serial);
+                            setOpen(false);
+                          }}
+                        >
+                          {isOffline ? t('Cancel') : t('Disconnect')}
                         </button>
                       ) : null}
                     </div>
@@ -420,34 +435,28 @@ function DevicePicker(props: {
                 props.avds.map((avd) => {
                   const running = Object.values(props.emuNames).includes(avd.name);
                   return (
-                    <div className="menu-row" key={avd.name}>
-                      <button
-                        type="button"
-                        disabled={running}
-                        onClick={() => {
-                          props.onStartAvd(avd.name, true);
-                          setOpen(false);
-                        }}
-                      >
-                        <Smartphone size={13} />
-                        <span>{avd.name}</span>
-                        <small>{avd.target}</small>
-                      </button>
+                    <button
+                      key={avd.name}
+                      type="button"
+                      className={running ? 'picker-avd-btn running' : 'picker-avd-btn'}
+                      disabled={running}
+                      onClick={() => {
+                        props.onStartAvd(avd.name, true);
+                        setOpen(false);
+                      }}
+                    >
+                      <Smartphone size={13} aria-hidden="true" />
+                      <span className="picker-avd-name">{avd.name}</span>
+                      <small className="picker-avd-meta">{avd.target}</small>
                       {running ? (
                         <span className="picker-running-label">{t('Running')}</span>
                       ) : (
-                        <button
-                          type="button"
-                          className="emu-btn sm ghost"
-                          onClick={() => {
-                            props.onStartAvd(avd.name, true);
-                            setOpen(false);
-                          }}
-                        >
+                        <span className="picker-start-cue">
+                          <Play size={11} aria-hidden="true" />
                           {t('Start')}
-                        </button>
+                        </span>
                       )}
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -531,6 +540,7 @@ export type ShellProps = {
   onSelectSerial: (serial: string) => void;
   onStartAvd: (name: string, headless?: boolean) => void;
   onStopAvd: (serial: string) => void;
+  onDisconnectDevice?: (serial: string) => void;
   onPairWifi?: () => void;
   onRefreshDevices: () => void;
   onWindow: (action: 'minimize' | 'toggle-maximize' | 'toggle-fullscreen' | 'close' | 'quit') => void;
@@ -690,6 +700,7 @@ export function Shell(props: ShellProps) {
             onSelectSerial={props.onSelectSerial}
             onStartAvd={props.onStartAvd}
             onStopAvd={props.onStopAvd}
+            onDisconnectDevice={props.onDisconnectDevice}
             onPairWifi={props.onPairWifi}
             onManageDevices={() => props.onNavigate('devices')}
           />

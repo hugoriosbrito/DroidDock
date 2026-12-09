@@ -1317,4 +1317,13 @@ export const PT: Record<string, string> = {
   'Exporting…': 'Exportando…',
   'Sending tap…': 'Enviando toque…',
   'Snapshot name (e.g. before-the-test)': 'Nome do snapshot (ex.: antes-do-teste)',
+  'Disconnect': 'Desconectar',
+  'Disconnecting…': 'Desconectando…',
+  'Disconnecting device…': 'Desconectando dispositivo…',
+  'Disconnect this Wi-Fi device': 'Desconectar este dispositivo Wi-Fi',
+  'Cancel connection and remove': 'Cancelar conexão e remover',
+  'Device disconnected.': 'Dispositivo desconectado.',
+  'Offline': 'Offline',
+  'Connection lost': 'Conexão perdida',
+  'Stop live mirror': 'Parar espelhamento',
 };

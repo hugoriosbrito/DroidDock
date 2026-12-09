@@ -64,6 +64,7 @@ export const api = {
   wifiConnectServices: () => invoke<string[]>('wifi_connect_services'),
   wifiPair: (address: string, password: string) => invoke<string>('wifi_pair', { address, password }),
   wifiConnect: (address: string) => invoke<string>('wifi_connect', { address }),
+  wifiDisconnect: (serial: string) => invoke<string>('wifi_disconnect', { serial }),
 
   /* ------------------------------------------------------------ recording */
   startRecord: (serial: string) => invoke<string>('start_record', { serial }),
