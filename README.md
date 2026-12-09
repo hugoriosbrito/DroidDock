@@ -10,7 +10,7 @@
 
   <p>
     <img src="https://img.shields.io/badge/version-0.2.0-brightgreen" alt="Version: 0.2.0" />
-    <img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT" />
+    <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later" />
     <img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB" alt="Built with Tauri 2" />
     <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows" />
     <img src="https://img.shields.io/badge/100%25-local-35A55A" alt="100% local" />
@@ -173,7 +173,18 @@ Issues, ideas, and pull requests are all welcome.
 
 ## 📄 License
 
-DroidDock is [MIT licensed](./LICENSE).
+Copyright (c) 2026 Hugo Rios
+
+DroidDock is free software: you can redistribute it and/or modify it under the
+terms of the [GNU General Public License](./LICENSE) as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. It is distributed WITHOUT ANY WARRANTY; see the license for details.
+
+Releases up to and including v0.2.0 were published under the MIT License and
+remain available under those terms.
+
+The bundled `scrcpy-win64-v4.1/` binaries are third-party software and keep their
+own license ([Apache-2.0](./scrcpy-win64-v4.1/LICENSE.txt)).
 
 <div align="center">
 <sub>Built with Tauri, Rust, React, and scrcpy. No account, no cloud, no telemetry.</sub>

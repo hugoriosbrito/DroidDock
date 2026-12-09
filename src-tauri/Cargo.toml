@@ -3,6 +3,7 @@ name = "droiddock"
 version = "0.2.0"
 description = "Android desktop companion powered by scrcpy"
 authors = ["Hugo Rios"]
+license = "GPL-3.0-or-later"
 edition = "2021"
 
 [lib]

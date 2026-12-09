@@ -10,7 +10,7 @@
 
   <p>
     <img src="https://img.shields.io/badge/vers%C3%A3o-0.2.0-brightgreen" alt="Versão: 0.2.0" />
-    <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença: MIT" />
+    <img src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0--or--later-blue" alt="Licença: GPL-3.0-or-later" />
     <img src="https://img.shields.io/badge/feito%20com-Tauri%202-24C8DB" alt="Feito com Tauri 2" />
     <img src="https://img.shields.io/badge/plataforma-Windows-0078D6" alt="Plataforma: Windows" />
     <img src="https://img.shields.io/badge/100%25-local-35A55A" alt="100% local" />
@@ -174,7 +174,18 @@ Issues, ideias e pull requests são todos bem-vindos.
 
 ## 📄 Licença
 
-O DroidDock é licenciado sob [MIT](./LICENSE).
+Copyright (c) 2026 Hugo Rios
+
+O DroidDock é software livre: você pode redistribuí-lo e/ou modificá-lo sob os
+termos da [GNU General Public License](./LICENSE), publicada pela Free Software
+Foundation, na versão 3 da licença ou (a seu critério) qualquer versão posterior.
+Ele é distribuído SEM NENHUMA GARANTIA; veja a licença para os detalhes.
+
+As versões até a v0.2.0, inclusive, foram publicadas sob a licença MIT e continuam
+disponíveis nesses termos.
+
+Os binários em `scrcpy-win64-v4.1/` são software de terceiros e mantêm a própria
+licença ([Apache-2.0](./scrcpy-win64-v4.1/LICENSE.txt)).
 
 <div align="center">
 <sub>Construído com Tauri, Rust, React e scrcpy. Sem conta, sem nuvem, sem telemetria.</sub>
