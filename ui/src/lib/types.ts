@@ -1,10 +1,6 @@
-/* Shared types for the Emu-parity workspace.
-   Field names mirror the Rust command payloads 1:1 (camelCase on the wire). */
-
-export type Device = { serial: string; state: string; model: string; transport: string };
+export type Device = { serial: string; state: string; model: string; transport: string; identity?: string | null };
 export type Avd = { name: string; device: string; target: string; abi: string; path: string };
 
-/** One `avdmanager list device` entry: `id` is the value `-d` accepts. */
 export type DeviceProfile = { id: string; name: string; oem: string; tag: string; category: string };
 export type SdkStatus = { found: boolean; root: string; avdmanager: boolean; emulator: boolean; sdkmanager: boolean };
 export type DeviceInfo = {
@@ -13,17 +9,11 @@ export type DeviceInfo = {
   androidVersion: string;
   sdk: string;
   resolution: string;
-  /** Panel refresh rate in Hz, read from `dumpsys display`. */
   refreshRate?: number;
   batteryLevel?: number;
   charging: boolean;
 };
 export type Geometry = { width: number; height: number; rotation: number };
-/** Render choices the app actually forwards. 'auto' means "let SDL3 decide":
-    scrcpy documents `--render-driver` as a hint, so naming a backend here would
-    promise something the app cannot guarantee. Every named value below starts a
-    real session on this platform (measured); `opengles` and `metal` do not exist
-    here and made scrcpy abort, so they are not offered. */
 export type RenderDriver =
   | 'auto'
   | 'direct3d11'
@@ -39,11 +29,7 @@ export type GamepadMode = 'auto' | 'disabled' | 'uhid' | 'aoa';
 export type FloatCorner = 'top-right' | 'bottom-right' | 'top-left' | 'bottom-left';
 
 export type MirrorOptions = {
-  /** Longest encoded side, in pixels. `0` keeps the device's native resolution;
-      `-1` fits the frame to the displayed mirror window (default) and is
-      resolved at start by `resolveOptions`. */
   maxSize: number;
-  /** `0` sends no `--max-fps`, so the device keeps its own refresh rate. */
   maxFps: number;
   bitrate: string;
   codec: string;
@@ -55,39 +41,27 @@ export type MirrorOptions = {
   showTouches: boolean;
   keyboardUhid: boolean;
   alwaysOnTop: boolean;
-  /* ---------------------------------------------------------- rendering */
   renderDriver: RenderDriver;
   renderFit: RenderFit;
-  /* ----------------------------------------------------- input forwarding */
   mouseMode: PointerMode;
   keyboardMode: PointerMode | 'auto';
   gamepadMode: GamepadMode;
-  /** scrcpy's `xxxx[:xxxx]` binding string; empty keeps scrcpy's default. */
   mouseBind: string;
-  /** Off adds `--no-mouse-hover`. */
   mouseHover: boolean;
-  /* ------------------------------------------------------ floating window */
   floating: boolean;
-  /** Desktop geometry of the floating window, in physical pixels. scrcpy only
-      reads these at launch, so a position preset is applied either by
-      restarting the session or by `float_window` on the live HWND. */
   floatX: number;
   floatY: number;
   floatWidth: number;
   floatHeight: number;
-  /** Percent, 35..100. Already a live Win32 call, never a scrcpy flag. */
   floatOpacity: number;
-  /** Which corner preset produced `floatX/floatY`. Kept in the options so the
-      rail can show the choice and recompute the rectangle when the device
-      rotates; Rust ignores both fields. */
   floatCorner: FloatCorner;
-  /** Share of the desktop height the floating window takes. */
   floatScale: number;
 };
 
 export type MirrorMode = 'emulator-grpc' | 'scrcpy-h264' | 'embedded-hwnd';
 
 export type MirrorStreamInfo = {
+  sessionId: string;
   wsUrl: string;
   mode: MirrorMode | (string & {});
   width: number;
@@ -95,12 +69,42 @@ export type MirrorStreamInfo = {
   note?: string;
 };
 
-export type MirrorTelemetry = {
+export type MirrorPhase = 'starting' | 'live' | 'reconnecting' | 'stopped';
+
+export type MirrorSession = {
+  id: string;
+  owner: string;
+  serial: string;
+  identity: string;
+  phase: MirrorPhase;
+  mode: string;
+  wsUrl: string | null;
   fps: number;
-  renderer: string;
-  running: boolean;
-  owner?: string;
+  width: number;
+  height: number;
+  reason: string | null;
 };
+
+export type NativeMirrorStarted = { sessionId: string; pid: number; command: string[]; embedded: boolean };
+
+export type LinkPhase = 'online' | 'connecting' | 'waiting' | 'refused' | 'paused';
+
+export type KnownDevice = {
+  id: string;
+  name: string;
+  address: string | null;
+  autoConnect: boolean;
+  lastSeen: number;
+  phase: LinkPhase;
+  serials: string[];
+  error: string | null;
+};
+
+export type Pairing = { address: string; serial: string | null; candidates: string[] };
+
+export type PairingStep = { step: 'pairing' | 'connecting'; address: string };
+
+export type BackgroundPreferences = { keepRunning: boolean };
 
 export type LaunchedSession = {
   requested: number;
@@ -110,12 +114,8 @@ export type LaunchedSession = {
 };
 
 export type FloatGeometry = { x: number; y: number; width: number; height: number; opacity: number };
-/** What the live float tweak actually managed: `layered` is false when the
-    window refused WS_EX_LAYERED, which is the only case where the opacity
-    slider moves without any visible effect. */
 export type FloatApplied = { moved: boolean; opacity: number; layered: boolean };
 
-/** State of the rolling replay buffer, as reported by the device. */
 export type ReplayStatus = {
   running: boolean;
   serial: string;
@@ -130,7 +130,6 @@ export type ReplayStatus = {
   ffmpeg: string;
 };
 
-/** A saved replay, measured with ffprobe on the file that landed on disk. */
 export type ReplayClip = { path: string; seconds: number; bytes: number; segments: number; note: string };
 export type Bounds = { x: number; y: number; width: number; height: number; visible: boolean; rounded: boolean };
 export type LogItem = { timestamp: string; level: string; message: string };
@@ -140,12 +139,8 @@ export type NoticeTone = 'info' | 'success' | 'warn' | 'error';
 export type Notice = { tone: NoticeTone; text: string } | null;
 export type ToastItem = { id: number; tone: NoticeTone; text: string };
 
-/* ---------------------------------------------------------------- routing */
-
-/** The seven workspace sections that own the sidebar. */
 export type Workspace = 'devices' | 'catalog' | 'live' | 'apps' | 'logcat' | 'intents' | 'design';
 
-/** The seven tabs that live on every device. */
 export type DeviceTab =
   | 'files'
   | 'network'
@@ -155,30 +150,20 @@ export type DeviceTab =
   | 'accessibility'
   | 'bugs';
 
-/** Android Auto is a device panel next to the tab strip, not a ninth tab. */
 export type DevicePage = Workspace | DeviceTab | 'androidauto';
 
-/** Every page the shell can render, sidebar sections included. */
 export type Page = 'devices' | 'catalog' | DevicePage;
 
 export type ViewProps = {
-  /** Serial of the selected device; empty string when nothing is connected. */
   serial: string;
   device: Device | null;
   info: DeviceInfo | null;
-  /** Device pages need a live scrcpy session to show anything. */
   mirroring: boolean;
-  /** False when kept mounted in background cache while another view is active. */
   isActive?: boolean;
-  /** Pushes a transient banner into the shell. */
   notify: (tone: NoticeTone, text: string) => void;
-  /** Lets a tab deep-link into another device page. */
   goTo: (page: Page) => void;
-  /** Re-reads `adb devices` (used after installs and Wi-Fi connects). */
   refreshDevices: () => void;
 };
-
-/* --------------------------------------------------------------- packages */
 
 export type PkgInfo = { package: string; label: string; system: boolean; path: string; versionCode: string };
 export type PkgDetail = {
@@ -199,9 +184,8 @@ export type PkgDetail = {
   note?: string;
 };
 
-/* --------------------------------------------------------- files and data */
-
 export type FsEntry = { name: string; path: string; dir: boolean; size: number; mode: string; modified: string; link?: string };
+export type Capture = { path: string; kind: 'screenshot' | 'recording' | 'replay' };
 export type FsStorage = {
   totalBytes: number;
   freeBytes: number;
@@ -211,11 +195,7 @@ export type FsStorage = {
   note?: string;
 };
 
-/* -------------------------------------------------------------- snapshots */
-
 export type Snapshot = { name: string; note: string };
-
-/* ------------------------------------------------------------ performance */
 
 export type PerfSample = {
   fps: number;
@@ -230,8 +210,6 @@ export type PerfSample = {
   top: { name: string; cpu: string; mem: string }[];
   note?: string;
 };
-
-/* ------------------------------------------------------------ device state */
 
 export type BatteryState = {
   level: number;
@@ -283,8 +261,6 @@ export type DisplayState = {
   statusBarDemo: boolean;
 };
 
-/* ------------------------------------------------------------ catalog (SDK) */
-
 export type CatalogImage = {
   path: string;
   api: string;
@@ -324,8 +300,6 @@ export type CatalogInstallStatus = {
   ok: boolean;
   log: string[];
 };
-
-/* ---------------------------------------------------------- network proxy */
 
 export type ProxyRequest = {
   id: number;
@@ -375,19 +349,16 @@ export type ProxyStatus = {
 
 export type ProxyCaResult = { ok: boolean; detail: string; caPath: string; fingerprint: string; action?: string };
 
-/* -------------------------------------------------------------------- MCP */
-
 export type McpTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 export type McpStatus = {
   running: boolean;
   port: number;
+  token: string | null;
   tools: number;
   endpoint: string;
-  requests?: number;
-  uptimeSeconds?: number;
-  authRequired?: boolean;
-  errors?: string[];
-  note?: string;
+  requests: number;
+  uptimeSeconds: number;
+  errors: string[];
 };
 
 export type DetectedAgent = {
@@ -395,7 +366,9 @@ export type DetectedAgent = {
   name: string;
   detected: boolean;
   mcpConnected: boolean;
+  mcpOutdated: boolean;
   skillInstalled: boolean;
+  skillOutdated: boolean;
   configPath: string;
   skillPath: string;
 };
@@ -407,8 +380,6 @@ export type AgentInstallResult = {
   message: string;
 };
 
-/* ------------------------------------------------------------- bug bundle */
-
 export type BugBundle = {
   path: string;
   members: string[];
@@ -416,8 +387,6 @@ export type BugBundle = {
   bytes: number;
   note?: string;
 };
-
-/* ------------------------------------------------------------ accessibility */
 
 export type A11yNode = {
   id: string;

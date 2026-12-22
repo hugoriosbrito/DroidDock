@@ -1,12 +1,3 @@
-/* Design tab: compares a reference PNG against the real device screen.
-   The five comparison modes and the measuring tools come from ../lib/design;
-   every number on screen is computed from the decoded pixels of the images the
-   user imported or captured at this moment. Nothing is filled in with a guess.
-
-   Layout follows Emu's stage-first chrome: the comparison frame fills the
-   view, a floating icon rail sits on the stage's edge, and a slim right
-   column carries the dropzone, the captures and the compact controls. */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from 'react';
 import {
@@ -14,7 +5,7 @@ import {
   Proportions, Radio, Ruler, Scan, Trash2, ZoomIn
 } from 'lucide-react';
 import { ConfirmAction, Empty, Field, Kv, Pill, ScrubField, SegmentedControl, text } from '../components/kit';
-import { captureLiveMirrorDataUrl } from '../components/stage';
+import { captureLiveMirrorDataUrl } from '../lib/mirrorSurface';
 import { api } from '../lib/api';
 import { t, useT } from '../lib/i18n';
 import {
@@ -26,8 +17,6 @@ import { contrastRatio, hexToRgb, parseBounds, relativeLuminance, rgbaToCss } fr
 import type { Bounds, ImageDataLike } from '../lib/color';
 import type { Geometry, ViewProps } from '../lib/types';
 import '../styles/design.css';
-
-/* ------------------------------------------------------------- utilities */
 
 type Decoded = {
   image: ImageDataLike;
@@ -49,7 +38,6 @@ type DesignReference = {
 
 const LOUPE_CSS_SIZE = 156;
 
-/** Decodes a PNG data URL into ImageData + GPU-backed HTMLCanvasElement for zero-alloc blits. */
 async function decodeImage(dataUrl: string): Promise<Decoded> {
   const element = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -74,7 +62,6 @@ function basename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
-/** Every layer shares this box and object-fit, so the pixels line up. */
 const LAYER: CSSProperties = {
   position: 'absolute',
   top: 0,
@@ -94,8 +81,6 @@ const MODE_ICONS: Record<DesignMode, ReactNode> = {
   slider: <Scan size={14} />,
   hover: <ZoomIn size={14} />
 };
-
-/* ----------------------------------------------------------------- view */
 
 export type DesignProps = ViewProps & {
   onAction: (text: string) => void;
@@ -166,7 +151,6 @@ export function DesignView(props: DesignProps) {
     [refs, activeId]
   );
 
-  /** The layer that defines the stage geometry: the device screen wins. */
   const frame = useMemo<Decoded | null>(() => {
     if (device) return device;
     if (active) {
@@ -181,7 +165,6 @@ export function DesignView(props: DesignProps) {
     return null;
   }, [device, active]);
 
-  /* Gated strictly to `mode === 'diff'` so 2.53M-pixel diff never runs in other modes! */
   const diff = useMemo(() => {
     if (mode !== 'diff' || !active || !device) return null;
     return pixelDiff(active.image, device.image, threshold);
@@ -222,7 +205,6 @@ export function DesignView(props: DesignProps) {
     };
   }, [frame, boundsRaw]);
 
-  /** Whatever the tools sample: the active reference or the device screen. */
   const sampleDecoded = useMemo<Decoded | null>(() => {
     if (source === 'ref') {
       return active
@@ -232,7 +214,6 @@ export function DesignView(props: DesignProps) {
     return device;
   }, [source, active, device]);
 
-  /* O(1) center-pixel color read (zero array allocation on mousemove). */
   const hoverReadout = useMemo(() => {
     if (mode !== 'hover' || !hover || !sampleDecoded) return null;
     const sx = Math.max(0, Math.min(sampleDecoded.width - 1, Math.round(hover.x)));
@@ -264,8 +245,6 @@ export function DesignView(props: DesignProps) {
     };
   }, [pick, active, device, source]);
 
-  /* ----------------------------------------------------------- canvas blits */
-
   useEffect(() => {
     if (mode !== 'diff') return;
     const canvas = diffRef.current;
@@ -277,7 +256,6 @@ export function DesignView(props: DesignProps) {
     context.putImageData(new ImageData(new Uint8ClampedArray(diff.data), diff.width, diff.height), 0, 0);
   }, [diff, mode]);
 
-  /* Zero-allocation hardware-accelerated GPU Magnifier (<0.1ms per mousemove). */
   useEffect(() => {
     if (mode !== 'hover' || !hover || !sampleDecoded) return;
     const canvas = magnifierRef.current;
@@ -309,8 +287,6 @@ export function DesignView(props: DesignProps) {
     const row = listRef.current?.querySelector<HTMLElement>('li.vw-row.active');
     if (row) row.scrollIntoView({ block: 'nearest' });
   }, [active]);
-
-  /* ----------------------------------------------------------- actions */
 
   const grabScreenDataUrl = useCallback(async (): Promise<string> => {
     if (mirroringRef.current) {
@@ -432,7 +408,6 @@ export function DesignView(props: DesignProps) {
     }
   }, [serial, notify, onAction, readGeometry, grabScreenDataUrl, setFailure]);
 
-  /* Serialised live frame loop; pauses automatically when view is inactive (`!isActive`). */
   useEffect(() => {
     if (!live || !serial || !isActive) return;
     let cancelled = false;
@@ -586,7 +561,7 @@ export function DesignView(props: DesignProps) {
     };
     try {
       const path = await api.exportLogcat(JSON.stringify(report, null, 2).split('\n'), 'design-comparison.json');
-      const summary = t('comparison exported: {path}', { path });
+      const summary = t('comparison exported to {path}', { path });
       setLastExport(summary);
       onAction(`export comparison ${path}`);
       notify('info', summary);
@@ -602,8 +577,6 @@ export function DesignView(props: DesignProps) {
     onAction, pick, picker, refs, rulerSpacing, serial, showDims, showGrid, showRuler, source, threshold
   ]);
 
-  /** Frames the stage from pointer position (page-level, so slider drag and
-   *  picker clicks keep working outside the stage bounds). */
   const activeMode = DESIGN_MODES.find((item) => item.id === mode) ?? DESIGN_MODES[0];
   const moveHandlerRef = useRef<(event: { clientX: number; clientY: number }) => void>(() => {});
   moveHandlerRef.current = onStageMove as unknown as (event: { clientX: number; clientY: number }) => void;
@@ -652,8 +625,6 @@ export function DesignView(props: DesignProps) {
     frame && (offsetX !== 0 || offsetY !== 0)
       ? `translate(${(offsetX / Math.max(1, frame.width)) * 100}%, ${(offsetY / Math.max(1, frame.height)) * 100}%)`
       : undefined;
-
-  /* ----------------------------------------------------------- layers */
 
   const sideBySide = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, width: '100%', height: '100%' }}>
@@ -1003,8 +974,6 @@ export function DesignView(props: DesignProps) {
     </>
   );
 
-  /* -------------------------------------------------------------- JSX */
-
   return (
     <div className="dz-view">
       <div className="dz-stage">
@@ -1048,7 +1017,6 @@ export function DesignView(props: DesignProps) {
           </div>
         </div>
 
-        {/* Floating tool rail: measuring tools above the divider, comparison modes below. */}
         <div className="dz-rail" role="toolbar" aria-label={t('Comparison tools')} aria-orientation="vertical">
           <button
             type="button"

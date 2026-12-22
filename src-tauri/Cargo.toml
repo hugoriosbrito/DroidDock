@@ -1,6 +1,6 @@
 [package]
 name = "droiddock"
-version = "0.2.0"
+version = "0.3.0"
 description = "Android desktop companion powered by scrcpy"
 authors = ["Hugo Rios"]
 license = "GPL-3.0-or-later"
@@ -18,12 +18,18 @@ chrono = "0.4"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "~2.4.5"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_System_IO",
   "Win32_UI_WindowsAndMessaging",
   "Win32_Graphics_Gdi",
-  "Win32_System_Threading"
+  "Win32_System_Threading",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole"
 ] }
 
 base64 = "0.22"
@@ -33,11 +39,14 @@ h2 = "0.4"
 http = "1"
 prost = "0.13"
 ring = "0.17"
+socket2 = { version = "0.6", features = ["all"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 tokio-tungstenite = "0.26"
 
-# Local HTTPS intercepting proxy (Network inspector). `ring` is used instead of
-# the default aws-lc-rs backend so the Windows build needs no NASM/CMake.
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webpki-roots = "0.26"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+windows-sys = { version = "0.59", features = ["Win32_Security", "Win32_System_StationsAndDesktops"] }

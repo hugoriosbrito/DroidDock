@@ -1,10 +1,4 @@
-/* ==========================================================================
-   Devices view & AVD Creation Wizard.
-   Loaded by views/devices.tsx & components/avdwizard.tsx inside `@layer views`.
-   ========================================================================== */
-
 @layer views {
-  /* ------------------------------------------------------------ top bar */
   .dev-topbar {
     display: flex;
     align-items: center;
@@ -62,7 +56,6 @@
     flex-wrap: wrap;
   }
 
-  /* Legacy `.dev-mode` fallback alongside `<SegmentedControl>` (`.dd-seg`) */
   .dev-mode {
     display: inline-flex;
     padding: 2px;
@@ -88,7 +81,6 @@
     color: var(--fg);
   }
 
-  /* ------------------------------------------------------- flat sections */
   .vw-devices > .dev-scroll {
     flex: 1 1 auto;
     min-height: 0;
@@ -138,7 +130,6 @@
   }
 
   
-  /* --------------------------------------------------------------- rows */
   .dev-list {
     list-style: none;
     margin: 0;
@@ -163,7 +154,6 @@
     min-width: 0;
   }
 
-  /* Subtle 2px bottom progress sweep while an emulator is starting or stopping. */
   .dev-row.starting::before,
   .dev-row.stopping::before {
     content: '';
@@ -221,7 +211,6 @@
     .dev-row:not(.dd-spotlight-card):hover {
       background: var(--contact-bg);
     }
-    /* When wrapped inside `<SpotlightSurface>`, keep inner `.dev-row` background transparent */
     .dd-spotlight-card > .dev-row:hover {
       background: transparent;
     }
@@ -281,7 +270,6 @@
     white-space: nowrap;
   }
 
-  /* Play-Store System Image Tag: Studio Cyan Duotone Accent */
   .dev-play {
     flex: none;
     padding: 0 6px;
@@ -309,7 +297,6 @@
     text-overflow: ellipsis;
   }
 
-  /* Typographic inline state (no pill chrome, no decorative status dots). */
   .dev-state {
     flex: none;
     display: inline-flex;
@@ -341,6 +328,10 @@
     font-weight: 450;
   }
 
+  .dev-state.warn {
+    color: var(--warn-fg);
+  }
+
   .dev-row-actions {
     flex: none;
     display: flex;
@@ -348,7 +339,6 @@
     gap: 8px;
   }
 
-  /* Quiet semantic "current device" confirmation. Never competes with primary CTA. */
   .dev-active-badge {
     display: inline-flex;
     align-items: center;
@@ -402,7 +392,6 @@
     }
   }
 
-  /* ============================================================ AVD Wizard */
   .avdw-backdrop {
     position: fixed;
     inset: 0;
@@ -540,7 +529,6 @@
     border-right: 1px solid var(--border-subtle);
     overflow-y: auto;
     overflow-x: hidden;
-    overscroll-behavior: contain;
   }
 
   .avdw-cat {
@@ -624,7 +612,6 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    overscroll-behavior: contain;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -717,7 +704,6 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -763,7 +749,6 @@
   .avdw-cfg {
     flex: 1 1 auto;
     overflow: auto;
-    overscroll-behavior: contain;
     display: grid;
     gap: 12px;
     align-content: start;

@@ -1,6 +1,6 @@
 {
   "name": "droiddock",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "description": "DroidDock - Android desktop companion built on scrcpy and adb",

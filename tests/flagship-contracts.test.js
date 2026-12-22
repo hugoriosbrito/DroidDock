@@ -200,8 +200,10 @@ describe('mirrorDecoder.worker binary protocol', () => {
     assert.ok(worker.includes('optimizeForLatency: true'), 'Missing optimizeForLatency');
   });
 
-  it('drops non-keyframes when decodeQueueSize > 2', () => {
-    assert.ok(worker.includes('decodeQueueSize > 2'), 'Missing decodeQueueSize backpressure');
+  it('backpressures through the decode gate and asks the sender for a keyframe', () => {
+    assert.ok(worker.includes('new DecodeGate()'), 'Missing decode gate');
+    assert.ok(worker.includes('decodeQueueSize'), 'Missing decoder queue depth');
+    assert.ok(worker.includes("type: 'keyframe'"), 'Missing keyframe request');
   });
 
   it('extracts SPS avc1.<PPCCLL> codec string', () => {

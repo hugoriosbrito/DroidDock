@@ -1,22 +1,3 @@
-//! Native multi-interface mDNS (RFC 6762) discovery for Android 11+ wireless
-//! debugging (`_adb-tls-pairing._tcp.local` and `_adb-tls-connect._tcp.local`).
-//!
-//! Why this exists alongside `adb mdns services`:
-//! On Windows machines with virtual adapters (WSL Hyper-V, Tailscale, VPNs,
-//! Docker), `adb.exe`'s Openscreen mDNS stack frequently routes multicast
-//! queries through a virtual interface or gets dropped by Windows Firewall on
-//! inbound UDP 5353, leaving Android's QR pairing screen spinning indefinitely.
-//!
-//! This module fixes both causes simultaneously:
-//! 1. Sends active RFC 6762 **QU** (`0x8001`, unicast-response) queries from
-//!    an ephemeral socket explicitly bound to **every** active local IPv4
-//!    interface (prioritizing LAN `192.168.*` / `10.*` / `172.16-31.*`).
-//!    Stateful Windows Firewall permits the phone's unicast UDP reply back to
-//!    our ephemeral port without needing admin firewall rules.
-//! 2. Keeps a lightweight background multicast listener on `0.0.0.0:5353`
-//!    (`SO_REUSEADDR`) joined to `224.0.0.251` on **every** local IPv4
-//!    interface, catching unsolicited announcements from phones that ignore QU.
-
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
@@ -25,11 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 
 const MDNS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
 const MDNS_PORT: u16 = 5353;
 const MDNS_DEST: SocketAddrV4 = SocketAddrV4::new(MDNS_GROUP, MDNS_PORT);
 
+const LEGACY_SERVICE_FQDN: &str = "_adb._tcp.local";
 const PAIRING_SERVICE_FQDN: &str = "_adb-tls-pairing._tcp.local";
 const CONNECT_SERVICE_FQDN: &str = "_adb-tls-connect._tcp.local";
 
@@ -50,7 +33,6 @@ pub(crate) struct LocalIpv4Iface {
 impl LocalIpv4Iface {
     pub(crate) fn same_subnet(&self, target: Ipv4Addr) -> bool {
         let mask_u32 = u32::from(self.mask);
-        // Ignore host-only (/32) or unspecified (/0) masks (e.g. Tailscale /32).
         if mask_u32 == 0 || mask_u32 == u32::MAX {
             return false;
         }
@@ -78,7 +60,8 @@ struct CachedEntry {
 static DISCOVERY_CACHE: OnceLock<Mutex<HashMap<String, CachedEntry>>> = OnceLock::new();
 static LISTENER_STARTED: OnceLock<()> = OnceLock::new();
 static IFACE_CACHE: OnceLock<Mutex<(Instant, Vec<LocalIpv4Iface>)>> = OnceLock::new();
-static ACTIVE_WIFI_RELAYS: OnceLock<Mutex<HashMap<SocketAddrV4, PersistentRelayHandle>>> = OnceLock::new();
+static ANNOUNCEMENTS: OnceLock<watch::Sender<u64>> = OnceLock::new();
+static NETWORK_CHANGES: OnceLock<watch::Sender<u64>> = OnceLock::new();
 
 fn cache() -> &'static Mutex<HashMap<String, CachedEntry>> {
     DISCOVERY_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -106,44 +89,81 @@ fn store_discovered(items: &[DiscoveredMdns]) {
             );
         }
     }
+    announcements().send_modify(|count| *count += 1);
 }
 
-fn lookup_cached_pairing(instance: &str) -> Option<String> {
-    let now = Instant::now();
-    let key = cache_key("_adb-tls-pairing._tcp", instance);
-    let Ok(mut map) = cache().lock() else {
-        return None;
-    };
-    map.retain(|_, v| now.duration_since(v.seen_at) <= CACHE_TTL);
-    map.get(&key).map(|entry| entry.record.address.clone())
+fn forget_departed(names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    if let Ok(mut map) = cache().lock() {
+        for (instance, service) in names.iter().filter_map(|name| split_instance_and_service(name)) {
+            map.remove(&cache_key(service, &instance));
+        }
+    }
 }
 
-fn lookup_cached_connect() -> Vec<String> {
+fn is_connect_service(record: &DiscoveredMdns) -> bool {
+    matches!(record.service.as_str(), "_adb-tls-connect._tcp" | "_adb._tcp")
+}
+
+pub(crate) fn heard_connect_services() -> Vec<DiscoveredMdns> {
+    heard(is_connect_service)
+}
+
+fn heard(wanted: impl Fn(&DiscoveredMdns) -> bool) -> Vec<DiscoveredMdns> {
     let now = Instant::now();
     let Ok(mut map) = cache().lock() else {
         return Vec::new();
     };
     map.retain(|_, v| now.duration_since(v.seen_at) <= CACHE_TTL);
-    let mut out: Vec<String> = map
-        .values()
-        .filter(|entry| entry.record.service == "_adb-tls-connect._tcp")
-        .map(|entry| entry.record.address.clone())
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+    let mut entries: Vec<&CachedEntry> =
+        map.values().filter(|entry| wanted(&entry.record)).collect();
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.seen_at));
+    entries.into_iter().map(|entry| entry.record.clone()).collect()
 }
 
-/// Clears any stale cached pairing entry (e.g. when user generates a new QR).
-#[allow(dead_code)]
-pub(crate) fn clear_pairing_cache() {
-    if let Ok(mut map) = cache().lock() {
-        map.retain(|_, v| v.record.service != "_adb-tls-pairing._tcp");
-    }
+fn announcements() -> &'static watch::Sender<u64> {
+    ANNOUNCEMENTS.get_or_init(|| watch::channel(0).0)
 }
 
-/// Rank LAN interfaces so real home/office networks (`192.168.*`, `10.*`,
-/// `172.16-31.*`) are probed ahead of VPN/overlay adapters (`100.*`, `26.*`).
+pub(crate) fn watch_announcements() -> watch::Receiver<u64> {
+    ensure_multicast_listener();
+    announcements().subscribe()
+}
+
+fn network_changes() -> &'static watch::Sender<u64> {
+    NETWORK_CHANGES.get_or_init(|| watch::channel(0).0)
+}
+
+pub(crate) fn watch_network() -> watch::Receiver<u64> {
+    static WATCHER: OnceLock<()> = OnceLock::new();
+    WATCHER.get_or_init(|| {
+        thread::spawn(|| {
+            while wait_for_address_change() {
+                if let Some(slot) = IFACE_CACHE.get() {
+                    if let Ok(mut cached) = slot.lock() {
+                        cached.1.clear();
+                    }
+                }
+                network_changes().send_modify(|count| *count += 1);
+            }
+        });
+    });
+    network_changes().subscribe()
+}
+
+#[cfg(target_os = "windows")]
+fn wait_for_address_change() -> bool {
+    use windows_sys::Win32::NetworkManagement::IpHelper::NotifyAddrChange;
+    unsafe { NotifyAddrChange(std::ptr::null_mut(), std::ptr::null()) == 0 }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wait_for_address_change() -> bool {
+    false
+}
+
 fn ipv4_lan_rank(ip: Ipv4Addr) -> u8 {
     let [a, b, _, _] = ip.octets();
     if a == 192 && b == 168 {
@@ -217,8 +237,6 @@ fn enumerate_windows_ipv4_ifaces() -> Vec<LocalIpv4Iface> {
     out
 }
 
-/// Enumerates non-loopback, non-link-local IPv4 interfaces with subnet mask and
-/// Windows `ifIndex` (for `IP_UNICAST_IF` / `IP_MULTICAST_IF`).
 pub(crate) fn local_ipv4_ifaces() -> Vec<LocalIpv4Iface> {
     let slot = IFACE_CACHE.get_or_init(|| Mutex::new((Instant::now() - IFACE_CACHE_TTL, Vec::new())));
     if let Ok(guard) = slot.lock() {
@@ -232,7 +250,6 @@ pub(crate) fn local_ipv4_ifaces() -> Vec<LocalIpv4Iface> {
     #[cfg(not(target_os = "windows"))]
     let mut found: Vec<LocalIpv4Iface> = Vec::new();
 
-    // Fallback when Win32 GetIpAddrTable is unavailable or on non-Windows.
     if found.is_empty() {
         if let Ok(probe) = UdpSocket::bind("0.0.0.0:0") {
             if probe.connect("8.8.8.8:80").is_ok() {
@@ -299,14 +316,10 @@ pub(crate) fn local_ipv4_ifaces() -> Vec<LocalIpv4Iface> {
     found
 }
 
-/// Enumerates non-loopback, non-link-local IPv4 addresses on this host.
 pub(crate) fn local_ipv4_interfaces() -> Vec<Ipv4Addr> {
     local_ipv4_ifaces().into_iter().map(|iface| iface.ip).collect()
 }
 
-/// Binds a shared UDP socket on `0.0.0.0:5353` with `SO_REUSEADDR` enabled so it
-/// can coexist cleanly with Windows mDNS Responder (`dnscache`), Bonjour, and
-/// `adb.exe` Openscreen on port 5353.
 #[cfg(target_os = "windows")]
 fn bind_shared_mdns_listener() -> Option<UdpSocket> {
     use std::os::windows::io::FromRawSocket;
@@ -334,7 +347,6 @@ fn bind_shared_mdns_listener() -> Option<UdpSocket> {
         fn closesocket(s: usize) -> i32;
     }
 
-    // Ensure Winsock is initialized via std before calling raw ws2_32 functions.
     let _init = UdpSocket::bind("127.0.0.1:0").ok()?;
 
     unsafe {
@@ -353,7 +365,7 @@ fn bind_shared_mdns_listener() -> Option<UdpSocket> {
         let addr = SockAddrIn {
             sin_family: AF_INET as u16,
             sin_port: MDNS_PORT.to_be(),
-            sin_addr: 0, // INADDR_ANY
+            sin_addr: 0,
             sin_zero: [0; 8],
         };
         if bind(raw, &addr, std::mem::size_of::<SockAddrIn>() as i32) != 0 {
@@ -369,6 +381,18 @@ fn bind_shared_mdns_listener() -> Option<UdpSocket> {
     UdpSocket::bind(("0.0.0.0", MDNS_PORT)).ok()
 }
 
+fn join_every_interface(sock: &UdpSocket) -> bool {
+    let ifaces = local_ipv4_interfaces();
+    if ifaces.is_empty() {
+        return false;
+    }
+    for ip in ifaces {
+        let _ = sock.leave_multicast_v4(&MDNS_GROUP, &ip);
+        let _ = sock.join_multicast_v4(&MDNS_GROUP, &ip);
+    }
+    true
+}
+
 fn ensure_multicast_listener() {
     LISTENER_STARTED.get_or_init(|| {
         thread::spawn(move || {
@@ -377,30 +401,21 @@ fn ensure_multicast_listener() {
             };
             let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
 
-            let mut joined: Vec<Ipv4Addr> = Vec::new();
-            let mut last_join = Instant::now() - Duration::from_secs(60);
+            let mut network = watch_network();
+            let mut stale_membership = true;
             let mut buf = [0u8; 4096];
 
             loop {
-                if last_join.elapsed() >= Duration::from_secs(20) {
-                    let ifaces = local_ipv4_interfaces();
-                    for ip in ifaces {
-                        if !joined.contains(&ip) && sock.join_multicast_v4(&MDNS_GROUP, &ip).is_ok() {
-                            joined.push(ip);
-                        }
-                    }
-                    if joined.is_empty() {
-                        let _ = sock.join_multicast_v4(&MDNS_GROUP, &Ipv4Addr::UNSPECIFIED);
-                    }
-                    last_join = Instant::now();
+                if stale_membership || network.has_changed().unwrap_or(false) {
+                    network.borrow_and_update();
+                    stale_membership = !join_every_interface(&sock);
                 }
 
                 match sock.recv_from(&mut buf) {
                     Ok((len, SocketAddr::V4(peer))) => {
                         let parsed = parse_mdns_packet(&buf[..len], *peer.ip());
-                        if !parsed.services.is_empty() {
-                            store_discovered(&parsed.services);
-                        }
+                        forget_departed(&parsed.gone);
+                        store_discovered(&parsed.services);
                     }
                     Ok(_) => {}
                     Err(_) => {}
@@ -410,13 +425,8 @@ fn ensure_multicast_listener() {
     });
 }
 
-// ---------------------------------------------------------------------------
-// RFC 1035 / RFC 6762 DNS Wire Encoder & Parser
-// ---------------------------------------------------------------------------
-
 pub(crate) fn build_mdns_query(questions: &[(&str, u16, bool)]) -> Vec<u8> {
     let mut pkt = Vec::with_capacity(96);
-    // Header: ID=0, Flags=0 (standard query), QDCOUNT=questions.len(), AN/NS/AR=0
     pkt.extend_from_slice(&0u16.to_be_bytes());
     pkt.extend_from_slice(&0u16.to_be_bytes());
     pkt.extend_from_slice(&(questions.len() as u16).to_be_bytes());
@@ -433,7 +443,7 @@ pub(crate) fn build_mdns_query(questions: &[(&str, u16, bool)]) -> Vec<u8> {
             pkt.push(bytes.len() as u8);
             pkt.extend_from_slice(bytes);
         }
-        pkt.push(0); // root label
+        pkt.push(0);
         pkt.extend_from_slice(&qtype.to_be_bytes());
         let qclass: u16 = if unicast { 0x8001 } else { 0x0001 };
         pkt.extend_from_slice(&qclass.to_be_bytes());
@@ -441,8 +451,6 @@ pub(crate) fn build_mdns_query(questions: &[(&str, u16, bool)]) -> Vec<u8> {
     pkt
 }
 
-/// Decodes a DNS name at `offset`, following RFC 1035 `0xC0` compression
-/// pointers with strict cycle protection. Returns `(decoded_name, next_offset)`.
 fn decode_dns_name(packet: &[u8], start: usize) -> Option<(String, usize)> {
     let mut labels: Vec<String> = Vec::new();
     let mut pos = start;
@@ -483,6 +491,7 @@ fn decode_dns_name(packet: &[u8], start: usize) -> Option<(String, usize)> {
 pub(crate) struct ParsedMdnsPacket {
     pub services: Vec<DiscoveredMdns>,
     pub ptr_targets: Vec<String>,
+    pub gone: Vec<String>,
 }
 
 fn split_instance_and_service(fqdn: &str) -> Option<(String, &'static str)> {
@@ -491,6 +500,7 @@ fn split_instance_and_service(fqdn: &str) -> Option<(String, &'static str)> {
     for (suffix, normalized) in [
         ("._adb-tls-pairing._tcp.local", "_adb-tls-pairing._tcp"),
         ("._adb-tls-connect._tcp.local", "_adb-tls-connect._tcp"),
+        ("._adb._tcp.local", "_adb._tcp"),
     ] {
         if lower.ends_with(suffix) && trimmed.len() > suffix.len() {
             let instance = &trimmed[..trimmed.len() - suffix.len()];
@@ -500,9 +510,6 @@ fn split_instance_and_service(fqdn: &str) -> Option<(String, &'static str)> {
     None
 }
 
-/// Parses an mDNS response packet (`PTR`, `SRV`, `A` records across Answer,
-/// Authority, and Additional sections). If a device omits the `A` record for
-/// its SRV target, falls back to the UDP packet's source IPv4 (`peer_ip`).
 pub(crate) fn parse_mdns_packet(packet: &[u8], peer_ip: Ipv4Addr) -> ParsedMdnsPacket {
     let mut result = ParsedMdnsPacket::default();
     if packet.len() < 12 {
@@ -536,6 +543,7 @@ pub(crate) fn parse_mdns_packet(packet: &[u8], peer_ip: Ipv4Addr) -> ParsedMdnsP
             break;
         }
         let rtype = u16::from_be_bytes([packet[next], packet[next + 1]]);
+        let goodbye = packet[next + 4..next + 8] == [0; 4];
         let rdlen = u16::from_be_bytes([packet[next + 8], packet[next + 9]]) as usize;
         let rdata_start = next + 10;
         let rdata_end = rdata_start.saturating_add(rdlen);
@@ -557,12 +565,20 @@ pub(crate) fn parse_mdns_packet(packet: &[u8], peer_ip: Ipv4Addr) -> ParsedMdnsP
             }
             QTYPE_PTR => {
                 if let Some((target, _)) = decode_dns_name(packet, rdata_start) {
+                    if goodbye {
+                        result.gone.push(target);
+                        pos = rdata_end;
+                        continue;
+                    }
                     let clean_name = name.trim_end_matches('.').to_ascii_lowercase();
-                    if clean_name == PAIRING_SERVICE_FQDN || clean_name == CONNECT_SERVICE_FQDN {
+                    if [PAIRING_SERVICE_FQDN, CONNECT_SERVICE_FQDN, LEGACY_SERVICE_FQDN]
+                        .contains(&clean_name.as_str())
+                    {
                         result.ptr_targets.push(target);
                     }
                 }
             }
+            QTYPE_SRV if goodbye => result.gone.push(name),
             QTYPE_SRV if rdlen >= 6 => {
                 let port = u16::from_be_bytes([packet[rdata_start + 4], packet[rdata_start + 5]]);
                 if port > 0 {
@@ -598,10 +614,6 @@ pub(crate) fn parse_mdns_packet(packet: &[u8], peer_ip: Ipv4Addr) -> ParsedMdnsP
 
     result
 }
-
-// ---------------------------------------------------------------------------
-// Active Multi-Interface Probe
-// ---------------------------------------------------------------------------
 
 #[cfg(target_os = "windows")]
 fn set_multicast_if_v4(sock: &UdpSocket, iface_ip: Ipv4Addr) {
@@ -670,10 +682,9 @@ fn send_and_collect(
                     IpAddr::V6(_) => Ipv4Addr::UNSPECIFIED,
                 };
                 let parsed = parse_mdns_packet(&buf[..len], peer_ip);
-                if !parsed.services.is_empty() {
-                    store_discovered(&parsed.services);
-                    found.extend(parsed.services);
-                }
+                forget_departed(&parsed.gone);
+                store_discovered(&parsed.services);
+                found.extend(parsed.services);
                 for target in parsed.ptr_targets {
                     if !ptr_targets.iter().any(|t| t.eq_ignore_ascii_case(&target)) {
                         ptr_targets.push(target);
@@ -689,97 +700,46 @@ fn send_and_collect(
     (found, ptr_targets)
 }
 
-/// Actively discovers the Android wireless pairing service for `instance` across
-/// EVERY active IPv4 network interface (both QU unicast and multicast 5353).
-pub(crate) fn discover_pairing_address(instance: &str) -> Option<String> {
-    ensure_multicast_listener();
-
-    if let Some(addr) = lookup_cached_pairing(instance) {
-        return Some(addr);
-    }
-
-    let ifaces = local_ipv4_interfaces();
-    let target_fqdn = format!("{instance}.{PAIRING_SERVICE_FQDN}");
-    // Send BOTH QU (unicast reply, firewall-friendly) and QM (multicast reply)
-    // for the exact QR instance SRV record + general pairing PTR record.
-    let q_qu = build_mdns_query(&[
-        (&target_fqdn, QTYPE_SRV, true),
-        (PAIRING_SERVICE_FQDN, QTYPE_PTR, true),
-    ]);
-    let q_qm = build_mdns_query(&[
-        (&target_fqdn, QTYPE_SRV, false),
-        (PAIRING_SERVICE_FQDN, QTYPE_PTR, false),
-    ]);
-
-    let (found, ptrs) = send_and_collect(&ifaces, &[q_qu, q_qm], Duration::from_millis(320));
-    if let Some(hit) = found
-        .iter()
-        .find(|s| s.service == "_adb-tls-pairing._tcp" && s.instance.eq_ignore_ascii_case(instance))
-    {
-        return Some(hit.address.clone());
-    }
-    if let Some(addr) = lookup_cached_pairing(instance) {
-        return Some(addr);
-    }
-
-    // If a phone replied to PTR without bundling SRV/A, follow up directly.
-    if let Some(ptr) = ptrs
-        .iter()
-        .find(|p| p.to_ascii_lowercase().starts_with(&format!("{}.", instance.to_ascii_lowercase())))
-    {
-        let q_srv = build_mdns_query(&[(ptr, QTYPE_SRV, true), (ptr, QTYPE_A, true)]);
-        let (follow, _) = send_and_collect(&ifaces, &[q_srv], Duration::from_millis(240));
-        if let Some(hit) = follow
-            .iter()
-            .find(|s| s.service == "_adb-tls-pairing._tcp" && s.instance.eq_ignore_ascii_case(instance))
-        {
-            return Some(hit.address.clone());
-        }
-    }
-
-    lookup_cached_pairing(instance)
+pub(crate) fn discover_pairing_services() -> Vec<DiscoveredMdns> {
+    discover(&[PAIRING_SERVICE_FQDN]);
+    heard(|record| record.service == "_adb-tls-pairing._tcp")
 }
 
-/// Actively discovers all `_adb-tls-connect._tcp` endpoints across every local
-/// IPv4 interface so DroidDock attaches immediately after pairing succeeds.
-pub(crate) fn discover_connect_addresses() -> Vec<String> {
+pub(crate) fn discover_connect_services() -> Vec<DiscoveredMdns> {
+    discover(&[CONNECT_SERVICE_FQDN, LEGACY_SERVICE_FQDN]);
+    heard_connect_services()
+}
+
+fn discover(services: &[&str]) {
     ensure_multicast_listener();
 
     let ifaces = local_ipv4_interfaces();
-    let q_qu = build_mdns_query(&[(CONNECT_SERVICE_FQDN, QTYPE_PTR, true)]);
-    let q_qm = build_mdns_query(&[(CONNECT_SERVICE_FQDN, QTYPE_PTR, false)]);
-    let (mut found, ptrs) = send_and_collect(&ifaces, &[q_qu, q_qm], Duration::from_millis(300));
+    let ask = |unicast| {
+        let questions: Vec<(&str, u16, bool)> =
+            services.iter().map(|service| (*service, QTYPE_PTR, unicast)).collect();
+        build_mdns_query(&questions)
+    };
+    let (found, ptrs) = send_and_collect(&ifaces, &[ask(true), ask(false)], Duration::from_millis(300));
 
-    // Resolve any PTR targets that did not inline their SRV record.
     let unresolved: Vec<String> = ptrs
         .into_iter()
         .filter(|target| {
             split_instance_and_service(target)
-                .map(|(inst, _)| !found.iter().any(|s| s.instance.eq_ignore_ascii_case(&inst)))
-                .unwrap_or(false)
+                .is_some_and(|(inst, _)| !found.iter().any(|s| s.instance.eq_ignore_ascii_case(&inst)))
         })
         .take(6)
         .collect();
     if !unresolved.is_empty() {
-        let qs: Vec<(&str, u16, bool)> = unresolved.iter().map(|t| (t.as_str(), QTYPE_SRV, true)).collect();
-        let q_srv = build_mdns_query(&qs);
-        let (extra, _) = send_and_collect(&ifaces, &[q_srv], Duration::from_millis(240));
-        found.extend(extra);
+        let questions: Vec<(&str, u16, bool)> =
+            unresolved.iter().map(|target| (target.as_str(), QTYPE_SRV, true)).collect();
+        send_and_collect(&ifaces, &[build_mdns_query(&questions)], Duration::from_millis(240));
     }
-
-    let mut out = lookup_cached_connect();
-    for item in found {
-        if item.service == "_adb-tls-connect._tcp" && !out.contains(&item.address) {
-            out.push(item.address);
-        }
-    }
-    out
 }
 
-// ---------------------------------------------------------------------------
-// LAN-Bound TCP Bridge (bypasses Tailscale / VPN subnet hijacks for adb pair
-// and adb connect without requiring admin privileges or disabling VPNs)
-// ---------------------------------------------------------------------------
+pub(crate) fn answers(target: SocketAddrV4, budget: Duration) -> bool {
+    let iface = needs_lan_bypass(target);
+    connect_tcp_bound(target, iface, budget).is_ok()
+}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RelayDialState {
@@ -790,15 +750,6 @@ pub(crate) struct RelayDialState {
     pub used_lan_ip: Option<Ipv4Addr>,
 }
 
-#[derive(Clone)]
-struct PersistentRelayHandle {
-    local_addr: String,
-    stop: Arc<AtomicBool>,
-    last_dial: Arc<Mutex<RelayDialState>>,
-    active_sockets: Arc<Mutex<Vec<(TcpStream, TcpStream)>>>,
-}
-
-/// Finds the best local IPv4 interface whose subnet directly contains `target_ip`.
 pub(crate) fn find_matching_lan_iface(target_ip: Ipv4Addr) -> Option<LocalIpv4Iface> {
     if target_ip.is_loopback() || target_ip.is_unspecified() {
         return None;
@@ -811,8 +762,6 @@ pub(crate) fn find_matching_lan_iface(target_ip: Ipv4Addr) -> Option<LocalIpv4If
     matches.into_iter().next()
 }
 
-/// Zero-packet check returning the source IPv4 address Windows/OS default routing
-/// would pick for `target` (what `adb.exe` uses natively).
 pub(crate) fn default_route_source_ip(target: SocketAddrV4) -> Option<Ipv4Addr> {
     let probe = UdpSocket::bind("0.0.0.0:0").ok()?;
     probe.connect(target).ok()?;
@@ -822,9 +771,6 @@ pub(crate) fn default_route_source_ip(target: SocketAddrV4) -> Option<Ipv4Addr> 
     }
 }
 
-/// Returns `Some(lan_iface)` when `target` belongs to a directly attached LAN
-/// subnet, yet the OS default route would send packets through a different
-/// adapter (e.g. Tailscale / VPN subnet route with lower metric).
 pub(crate) fn needs_lan_bypass(target: SocketAddrV4) -> Option<LocalIpv4Iface> {
     let lan = find_matching_lan_iface(*target.ip())?;
     match default_route_source_ip(target) {
@@ -891,7 +837,6 @@ pub(crate) fn connect_tcp_bound(
         fn WSAGetLastError() -> i32;
     }
 
-    // Ensure Winsock is initialized before raw ws2_32 calls.
     let _init = UdpSocket::bind("127.0.0.1:0")?;
 
     unsafe {
@@ -902,7 +847,6 @@ pub(crate) fn connect_tcp_bound(
 
         if let Some(iface) = bind_iface {
             if iface.if_index > 0 {
-                // Microsoft Docs: IP_UNICAST_IF expects the interface index in network byte order.
                 let net_idx = iface.if_index.to_be();
                 let _ = setsockopt(
                     raw,
@@ -1038,9 +982,6 @@ fn pump_bidirectional(local: TcpStream, remote: TcpStream, half_close_grace: Dur
         let _ = io::copy(&mut local_r, &mut remote_w);
         l2r_done_t.store(true, Ordering::Release);
         let _ = remote_w.shutdown(Shutdown::Write);
-        // If `adb` already closed its end (FIN_WAIT_2) and the phone never sends
-        // a TCP FIN back, break the opposite read after a brief drain window so
-        // `adb` receives EOF and neither socket lingers in CLOSE_WAIT.
         let deadline = Instant::now() + half_close_grace;
         while !r2l_done_t.load(Ordering::Acquire) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(15));
@@ -1065,11 +1006,6 @@ fn pump_bidirectional(local: TcpStream, remote: TcpStream, half_close_grace: Dur
     let _ = t.join();
 }
 
-/// Single-shot local TCP relay for `adb pair`. Opens at most ONE TCP connection
-/// to the phone (never disturbing Android's single-session SPAKE2 server),
-/// automatically binds to the matching physical LAN adapter to bypass Tailscale
-/// or VPN subnet hijacks, and records exact OS dial errors so `adb pair` never
-/// surfaces a cryptic `protocol fault` on network/routing failures.
 pub(crate) struct PairTcpRelay {
     local_addr: String,
     stop: Arc<AtomicBool>,
@@ -1148,7 +1084,6 @@ impl PairTcpRelay {
                         guard.error_kind = Some(err.kind());
                         guard.error_message = Some(err.to_string());
                     }
-                    // Immediately drop `local` so `adb pair` unblocks without hanging.
                     drop(local);
                 }
             }
@@ -1166,8 +1101,6 @@ impl PairTcpRelay {
         &self.local_addr
     }
 
-    /// Signals shutdown, forcefully wakes any lingering half-open pairing
-    /// sockets, and returns immediately without blocking on a hung peer FIN.
     pub(crate) fn finish(self) -> RelayDialState {
         self.stop.store(true, Ordering::Relaxed);
         if let Ok(mut slot) = self.active_sockets.lock() {
@@ -1180,177 +1113,6 @@ impl PairTcpRelay {
     }
 }
 
-/// Starts or reuses a persistent LAN-bound TCP relay on `127.0.0.1:<port>` for
-/// `adb connect` when a VPN/Tailscale route hijacks the phone's local subnet.
-pub(crate) fn ensure_persistent_wifi_relay(
-    target: SocketAddrV4,
-    bind_iface: LocalIpv4Iface,
-) -> io::Result<(String, Arc<Mutex<RelayDialState>>)> {
-    let map = ACTIVE_WIFI_RELAYS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = map.lock() {
-        if let Some(existing) = guard.get(&target) {
-            if let Ok(mut st) = existing.last_dial.lock() {
-                *st = RelayDialState {
-                    used_lan_ip: Some(bind_iface.ip),
-                    ..Default::default()
-                };
-            }
-            return Ok((existing.local_addr.clone(), Arc::clone(&existing.last_dial)));
-        }
-    }
-
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let local_addr = listener.local_addr()?.to_string();
-    listener.set_nonblocking(true)?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let last_dial = Arc::new(Mutex::new(RelayDialState {
-        used_lan_ip: Some(bind_iface.ip),
-        ..Default::default()
-    }));
-    let active_sockets: Arc<Mutex<Vec<(TcpStream, TcpStream)>>> = Arc::new(Mutex::new(Vec::new()));
-
-    let stop_bg = Arc::clone(&stop);
-    let dial_bg = Arc::clone(&last_dial);
-    let sockets_bg = Arc::clone(&active_sockets);
-    thread::spawn(move || {
-        loop {
-            if stop_bg.load(Ordering::Relaxed) {
-                break;
-            }
-            let local = match listener.accept() {
-                Ok((sock, _)) => sock,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(50));
-                    continue;
-                }
-                Err(_) => break,
-            };
-            let _ = local.set_nonblocking(false);
-            let _ = local.set_nodelay(true);
-            let dial_slot = Arc::clone(&dial_bg);
-            let stop_conn = Arc::clone(&stop_bg);
-            let sockets_conn = Arc::clone(&sockets_bg);
-            thread::spawn(move || {
-                if stop_conn.load(Ordering::Relaxed) {
-                    return;
-                }
-                if let Ok(mut st) = dial_slot.lock() {
-                    st.attempted = true;
-                    st.connected = false;
-                    st.error_kind = None;
-                    st.error_message = None;
-                    st.used_lan_ip = Some(bind_iface.ip);
-                }
-                match connect_tcp_bound(target, Some(bind_iface), Duration::from_secs(5)) {
-                    Ok(remote) => {
-                        if stop_conn.load(Ordering::Relaxed) {
-                            let _ = local.shutdown(Shutdown::Both);
-                            let _ = remote.shutdown(Shutdown::Both);
-                            return;
-                        }
-                        if let Ok(mut st) = dial_slot.lock() {
-                            st.connected = true;
-                        }
-                        if let (Ok(l_ref), Ok(r_ref)) = (local.try_clone(), remote.try_clone()) {
-                            if let Ok(mut list) = sockets_conn.lock() {
-                                list.push((l_ref, r_ref));
-                            }
-                        }
-                        pump_bidirectional(local, remote, Duration::from_millis(500));
-                    }
-                    Err(err) => {
-                        if let Ok(mut st) = dial_slot.lock() {
-                            st.error_kind = Some(err.kind());
-                            st.error_message = Some(err.to_string());
-                        }
-                        drop(local);
-                    }
-                }
-            });
-        }
-    });
-
-    if let Ok(mut guard) = map.lock() {
-        guard.insert(
-            target,
-            PersistentRelayHandle {
-                local_addr: local_addr.clone(),
-                stop,
-                last_dial: Arc::clone(&last_dial),
-                active_sockets,
-            },
-        );
-    }
-
-    Ok((local_addr, last_dial))
-}
-
-fn shutdown_relay_handle(handle: PersistentRelayHandle) {
-    handle.stop.store(true, Ordering::Relaxed);
-    if let Ok(mut list) = handle.active_sockets.lock() {
-        for (local, remote) in list.drain(..) {
-            let _ = local.shutdown(Shutdown::Both);
-            let _ = remote.shutdown(Shutdown::Both);
-        }
-    }
-}
-
-/// Stops and removes any active persistent Wi-Fi relay matching `addr` (either
-/// its `127.0.0.1:<port>` loopback serial or its remote `ip:port` target).
-pub(crate) fn stop_persistent_wifi_relay(addr: &str) -> bool {
-    let needle = addr.trim();
-    if needle.is_empty() {
-        return false;
-    }
-    let Some(map) = ACTIVE_WIFI_RELAYS.get() else {
-        return false;
-    };
-    let removed: Vec<PersistentRelayHandle> = match map.lock() {
-        Ok(mut guard) => {
-            let keys: Vec<SocketAddrV4> = guard
-                .iter()
-                .filter(|(target, handle)| handle.local_addr == needle || target.to_string() == needle)
-                .map(|(target, _)| *target)
-                .collect();
-            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
-        }
-        Err(_) => Vec::new(),
-    };
-    let any = !removed.is_empty();
-    for handle in removed {
-        shutdown_relay_handle(handle);
-    }
-    any
-}
-
-/// Stops any older persistent relays targeting the same phone IP on a different
-/// port (e.g. after Android rotated its Wireless Debugging port) and returns
-/// their loopback `127.0.0.1:<port>` addresses so ADB can disconnect them cleanly.
-pub(crate) fn stop_stale_relays_for_ip(target_ip: Ipv4Addr, keep_target: SocketAddrV4) -> Vec<String> {
-    let Some(map) = ACTIVE_WIFI_RELAYS.get() else {
-        return Vec::new();
-    };
-    let removed: Vec<PersistentRelayHandle> = match map.lock() {
-        Ok(mut guard) => {
-            let keys: Vec<SocketAddrV4> = guard
-                .iter()
-                .filter(|(target, _)| *target.ip() == target_ip && **target != keep_target)
-                .map(|(target, _)| *target)
-                .collect();
-            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
-        }
-        Err(_) => Vec::new(),
-    };
-    let mut old_addrs = Vec::with_capacity(removed.len());
-    for handle in removed {
-        old_addrs.push(handle.local_addr.clone());
-        shutdown_relay_handle(handle);
-    }
-    old_addrs
-}
-
-/// Formats a clear Portuguese error explaining why a wireless ADB TCP dial
-/// failed (subnet mismatch vs closed pairing dialog vs AP isolation).
 pub(crate) fn format_dial_error(
     address: &str,
     target_ip: Ipv4Addr,
@@ -1431,23 +1193,20 @@ mod tests {
     #[test]
     fn parses_pairing_srv_and_a_records_with_compression() {
         let mut pkt = Vec::new();
-        // Header: 0 questions, 1 answer (SRV), 0 authority, 1 additional (A)
         pkt.extend_from_slice(&[0, 0, 0x84, 0x00, 0, 0, 0, 1, 0, 0, 0, 1]);
-        // Answer: studio-AbCdEf1234._adb-tls-pairing._tcp.local SRV -> Android.local:39421
         push_name(&mut pkt, "studio-AbCdEf1234._adb-tls-pairing._tcp.local");
         pkt.extend_from_slice(&QTYPE_SRV.to_be_bytes());
         pkt.extend_from_slice(&0x8001u16.to_be_bytes());
         pkt.extend_from_slice(&120u32.to_be_bytes());
         let mut rdata = Vec::new();
-        rdata.extend_from_slice(&0u16.to_be_bytes()); // priority
-        rdata.extend_from_slice(&0u16.to_be_bytes()); // weight
-        rdata.extend_from_slice(&39421u16.to_be_bytes()); // port
+        rdata.extend_from_slice(&0u16.to_be_bytes());
+        rdata.extend_from_slice(&0u16.to_be_bytes());
+        rdata.extend_from_slice(&39421u16.to_be_bytes());
         let target_offset = pkt.len() + 2 + rdata.len();
         push_name(&mut rdata, "Android.local");
         pkt.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
         pkt.extend_from_slice(&rdata);
 
-        // Additional: compressed pointer to Android.local -> A 192.168.0.55
         let ptr = 0xC000u16 | (target_offset as u16);
         pkt.extend_from_slice(&ptr.to_be_bytes());
         pkt.extend_from_slice(&QTYPE_A.to_be_bytes());
@@ -1482,6 +1241,36 @@ mod tests {
         let parsed = parse_mdns_packet(&pkt, Ipv4Addr::new(192, 168, 0, 42));
         assert_eq!(parsed.services.len(), 1);
         assert_eq!(parsed.services[0].address, "192.168.0.42:41234");
+    }
+
+    #[test]
+    fn a_goodbye_removes_the_service_instead_of_announcing_it() {
+        let owner = "adb-GOODBYE-x1._adb-tls-connect._tcp.local";
+        let packet = |ttl: u32| {
+            let mut pkt = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+            push_name(&mut pkt, owner);
+            pkt.extend_from_slice(&QTYPE_SRV.to_be_bytes());
+            pkt.extend_from_slice(&1u16.to_be_bytes());
+            pkt.extend_from_slice(&ttl.to_be_bytes());
+            let mut data = vec![0, 0, 0, 0];
+            data.extend_from_slice(&41234u16.to_be_bytes());
+            push_name(&mut data, "phone.local");
+            pkt.extend_from_slice(&(data.len() as u16).to_be_bytes());
+            pkt.extend_from_slice(&data);
+            pkt
+        };
+        let phone = Ipv4Addr::new(192, 168, 0, 42);
+        let heard = |instance: &str| heard_connect_services().iter().any(|s| s.instance == instance);
+
+        let alive = parse_mdns_packet(&packet(120), phone);
+        assert_eq!(alive.services[0].address, "192.168.0.42:41234");
+        store_discovered(&alive.services);
+        assert!(heard("adb-GOODBYE-x1"));
+
+        let departed = parse_mdns_packet(&packet(0), phone);
+        assert!(departed.services.is_empty());
+        forget_departed(&departed.gone);
+        assert!(!heard("adb-GOODBYE-x1"));
     }
 
     #[test]
@@ -1533,7 +1322,6 @@ mod tests {
 
     #[test]
     fn pair_tcp_relay_records_connection_refused_cleanly() {
-        // Reserve and immediately release an ephemeral port so it refuses TCP SYN.
         let temp = TcpListener::bind("127.0.0.1:0").expect("bind temp");
         let unused_addr = match temp.local_addr().unwrap() {
             SocketAddr::V4(v4) => v4,
@@ -1568,7 +1356,6 @@ mod tests {
             let mut buf = [0u8; 8];
             let _ = s.read(&mut buf);
             let _ = s.write_all(b"ok");
-            // Deliberately keep `s` open without sending FIN until test ends.
             let _ = rx.recv_timeout(Duration::from_secs(5));
         });
 
@@ -1578,7 +1365,6 @@ mod tests {
         let mut reply = [0u8; 2];
         client.read_exact(&mut reply).expect("recv");
         assert_eq!(&reply, b"ok");
-        // Client closes its end (`adb pair` finished), remote still holds TCP open!
         drop(client);
 
         let started = Instant::now();
@@ -1588,29 +1374,5 @@ mod tests {
 
         let _ = tx.send(());
         let _ = holder.join();
-    }
-
-    #[test]
-    fn persistent_wifi_relay_can_be_stopped_by_local_addr_or_stale_ip() {
-        let iface = LocalIpv4Iface {
-            ip: Ipv4Addr::LOCALHOST,
-            mask: Ipv4Addr::new(255, 0, 0, 0),
-            if_index: 0,
-        };
-        let target_a = SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 77), 41111);
-        let target_b = SocketAddrV4::new(Ipv4Addr::new(198, 51, 100, 77), 42222);
-
-        let (local_a, _) = ensure_persistent_wifi_relay(target_a, iface).expect("relay a");
-        let (local_b, _) = ensure_persistent_wifi_relay(target_b, iface).expect("relay b");
-        assert_ne!(local_a, local_b);
-
-        // Rotating port on the same IP retires the stale relay on target_a.
-        let stale = stop_stale_relays_for_ip(*target_b.ip(), target_b);
-        assert_eq!(stale, vec![local_a.clone()]);
-        assert!(!stop_persistent_wifi_relay(&local_a));
-
-        // Direct stop by local loopback address stops target_b.
-        assert!(stop_persistent_wifi_relay(&local_b));
-        assert!(!stop_persistent_wifi_relay(&local_b));
     }
 }

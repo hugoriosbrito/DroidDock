@@ -1,8 +1,3 @@
-/* ==========================================================================
-   Design view. Precision CAD comparison stage, optical split curtain, tool rail.
-   Loaded by views/design.tsx inside `@layer views`. Zero `backdrop-filter`.
-   ========================================================================== */
-
 @layer views {
   .dz-view {
     flex: 1;
@@ -33,7 +28,6 @@
     padding: 16px;
   }
 
-  /* Floating tool rail. Elevated dock, no GPU blur. */
   .dz-rail {
     position: absolute;
     right: 10px;
@@ -100,7 +94,6 @@
     box-shadow: inset 0 1px 2px var(--press-shadow-color);
   }
 
-  /* Optical Emerald/Cyan Split-Curtain Bar + Tactile Center Pill Handle */
   .dz-split-line,
   .dz-curtain {
     position: absolute;
@@ -133,14 +126,12 @@
       0 4px 12px rgb(0 0 0 / 0.55);
   }
 
-  /* Right Inspector Column */
   .dz-side {
     display: flex;
     flex-direction: column;
     gap: calc(var(--spacing) * 3);
     min-height: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
     scrollbar-gutter: stable;
     contain: layout style paint;
     padding-right: 2px;
@@ -172,7 +163,6 @@
     color: var(--muted);
   }
 
-  /* Dropzone Card (compatible with `.dd-inset-frame`) */
   .dz-drop {
     display: grid;
     justify-items: center;
@@ -227,7 +217,6 @@
     flex: none;
     max-height: 190px;
     overflow-y: auto;
-    overscroll-behavior: contain;
   }
 
   .dz-refs .vw-row {
@@ -324,7 +313,6 @@
     color: var(--accent-fg);
   }
 
-  /* Five comparison modes in one even icon-only segmented row. */
   .dz-mode {
     min-width: 0;
   }
@@ -355,7 +343,6 @@
     white-space: nowrap;
   }
 
-  /* Dismissible capture error banner. */
   .dz-banner {
     display: flex;
     align-items: flex-start;

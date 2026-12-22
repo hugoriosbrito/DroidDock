@@ -1,5 +1,3 @@
-/* Catalog workspace section. A filter rail on the left (with stats, filters and
-   compact emulator binary status) and a dense flat table on the right. */
 import '../styles/catalog.css';
 import { useDeferredValue, useMemo, useState } from 'react';
 import type { CSSProperties, ComponentType } from 'react';
@@ -8,8 +6,6 @@ import { AvdWizard, type AvdWizardProps } from '../components/avdwizard';
 import { Bar, Empty, Pill, Range, SearchField, bytes, text } from '../components/kit';
 import { localeTag, useT } from '../lib/i18n';
 import type { Avd, Catalog, CatalogImage, CatalogInstallStatus, EmulatorInfo, ViewProps } from '../lib/types';
-
-/* --------------------------------------------------------------- catalog */
 
 export type CatalogProps = ViewProps & {
   catalog: Catalog | null;
@@ -21,9 +17,6 @@ export type CatalogProps = ViewProps & {
   onCreateAvd: (name: string, image: string, device?: string) => void;
 };
 
-/** `system-images;android-35;google_apis;x86_64` is the sdkmanager package id.
-    The readable name is assembled from that id's own segments; the raw path
-    stays visible under it, so nothing is invented and nothing is hidden. */
 export function imageName(path: string): string {
   const parts = path.split(';');
   if (parts.length < 4) return path;
@@ -33,13 +26,11 @@ export function imageName(path: string): string {
   return [label, variant, abi].filter((part) => part !== '').join(' ');
 }
 
-/** First numeric run of an api segment: `android-35` → 35, `android-33-ext4` → 33. */
 function apiNumber(api: string): number | null {
   const match = /(\d+(?:\.\d+)?)/.exec(api);
   return match ? Number(match[1]) : null;
 }
 
-/** Emu-style `key:value` search tokens. */
 function matchToken(item: CatalogImage, key: string, value: string): boolean {
   if (value === '') return true;
   switch (key) {
@@ -313,7 +304,7 @@ export function CatalogView(props: CatalogProps) {
 
             {props.catalog?.parseError ? (
               <p className="hint-error">
-                <CircleAlert size={13} /> {t('sdkmanager --list failed: {err}', { err: props.catalog.parseError })}
+                <CircleAlert size={13} /> {t('sdkmanager --list failed. {err}', { err: props.catalog.parseError })}
               </p>
             ) : null}
 

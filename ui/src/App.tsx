@@ -1,31 +1,29 @@
-/* The main window's application controller.
-   Coordinates device/AVD discovery (`devices-changed` events + cached AVD names),
-   the 60 FPS WebCodecs / Emulator-gRPC `<canvas>` mirror pipeline (with seamless
-   Win32 HWND fallback), external `logcatStore` isolation, cached `.spa-view`
-   workspaces, scoped View Transitions, 3-slot toast notifications, and Top-Layer
-   `ModalSurface` dialogs. */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import {
-  Accessibility, Bug, Car, Check, Download, FolderOpen, Gauge, Layers, Link2, Monitor, Moon, Network,
-  Package, Palette, Pin, Play, RefreshCw, ScrollText, Server, Settings, Share2, Smartphone, Sparkles,
-  SquareStack, Sun, Trash2, Unlink, Video, Wifi, X, Zap
+  Accessibility, Bug, Car, Download, FolderOpen, Gauge, Layers, Monitor, Moon, Network,
+  Package, Palette, Pin, Play, RefreshCw, ScrollText, Server, Settings, Share2, Smartphone,
+  SquareStack, Sun, Trash2, Video, Wifi, X, Zap
 } from 'lucide-react';
 import Shell from './components/shell';
 import type { PaletteCommand, ShellStatus } from './components/shell';
 import { DialogHost, ModalSurface, useDialogs } from './components/dialog';
 import { WifiPairDialog } from './components/wifipair';
+import { CaptureCard } from './components/capturecard';
+import { McpDialog } from './components/mcpdialog';
 import { TipHost } from './components/tip';
 import {
-  CopyButton, Field, getThemeMode, IconButton, SegmentedControl, setThemeMode
+  getThemeMode, IconButton, SegmentedControl, setThemeMode, Switch
 } from './components/kit';
 import type { ThemeMode } from './components/kit';
-import { sendLiveMirrorCommand } from './components/stage';
 import { api } from './lib/api';
+import { follow, useDevices, useKnownDevices } from './lib/backend';
+import { sendLiveMirrorCommand } from './lib/mirrorSurface';
+import { followSelection, identityOf } from './lib/sessions';
+import type { Selection } from './lib/sessions';
+import { useEmulators } from './lib/useEmulators';
+import { useMirrorController } from './lib/useMirrorController';
 import {
-  AUTO_MAX_SIZE, canUseCanvasMirror, DEFAULT_OPTIONS, PRESETS, readBounds, REPLAY_SECONDS,
-  REPLAY_SEGMENT_SECONDS, resolveOptions, SHORTCUTS, windowAction
+  AUTO_MAX_SIZE, DEFAULT_OPTIONS, PRESETS, REPLAY_SECONDS, REPLAY_SEGMENT_SECONDS, SHORTCUTS, windowAction
 } from './lib/mirror';
 import {
   clearLogcatLines, setLogcatPaused, useLogcatItems, useLogcatParsedLines, useLogcatRawLines
@@ -42,32 +40,14 @@ import { DesignView } from './views/design';
 import { AccessibilityView } from './views/a11yview';
 import { BugsView } from './views/bugs';
 import { AndroidAutoView } from './views/androidauto';
-import type {
-  AppLog, Avd, Catalog, CatalogInstallStatus, DetectedAgent, Device, DeviceInfo, EmulatorInfo, FloatCorner,
-  FloatGeometry, LaunchedSession, McpStatus, McpTool, MirrorOptions, MirrorStreamInfo,
-  MirrorTelemetry, NoticeTone, Page, ProxyStatus, ReplayClip, ReplayStatus, SdkStatus,
+import type { Capture,
+  AppLog, Avd, BackgroundPreferences, Catalog, CatalogInstallStatus, DeviceInfo, EmulatorInfo, FloatCorner,
+  FloatGeometry, McpStatus, MirrorOptions, NoticeTone, Page, ProxyStatus, ReplayClip, ReplayStatus, SdkStatus,
   ToastItem, ViewProps
 } from './lib/types';
 
 const CACHED_PAGES: readonly Page[] = ['live', 'design', 'accessibility', 'logcat', 'network'];
 
-function sameDevices(a: Device[], b: Device[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (
-      a[i].serial !== b[i].serial ||
-      a[i].state !== b[i].state ||
-      a[i].model !== b[i].model ||
-      a[i].transport !== b[i].transport
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Isolated logcat leaf wrappers so `AppInner`, `Shell`, and `LiveView` never
-    re-render when `logcat-batch` events arrive at high frequency. */
 function ConnectedLogcatView(
   props: ViewProps & {
     paused: boolean;
@@ -93,83 +73,57 @@ function AppInner() {
   const [locale, setLocale] = useLocale();
   const dialogs = useDialogs();
 
-  /* ------------------------------------------------------------ discovery */
-  const [devices, setDevices] = useState<Device[]>([]);
   const [avds, setAvds] = useState<Avd[]>([]);
-  const [emuNames, setEmuNames] = useState<Record<string, string>>({});
-  const emuFetchedRef = useRef<Set<string>>(new Set());
-  const readyEmusRef = useRef<Set<string>>(new Set());
-  const [bootingSerials, setBootingSerials] = useState<ReadonlySet<string>>(new Set());
-  const [startingAvds, setStartingAvds] = useState<ReadonlySet<string>>(new Set());
-  const [stoppingTargets, setStoppingTargets] = useState<ReadonlySet<string>>(new Set());
-  const stoppingInFlightRef = useRef<Set<string>>(new Set());
-  const stoppingMirrorRef = useRef(false);
+  const [disconnecting, setDisconnecting] = useState<ReadonlySet<string>>(new Set());
   const [sdk, setSdk] = useState<SdkStatus | null>(null);
   const [images, setImages] = useState<string[]>([]);
   const [busy, setBusy] = useState('');
   const [page, setPage] = useState<Page>('devices');
   const [visitedPages, setVisitedPages] = useState<ReadonlySet<Page>>(() => new Set<Page>(['devices']));
-  const [serial, setSerial] = useState('');
+  const [selection, setSelection] = useState<Selection>({ serial: '', identity: '' });
+  const serial = selection.serial;
   const [info, setInfo] = useState<DeviceInfo | null>(null);
 
-  /* --------------------------------------------------------------- toasts */
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeqRef = useRef(1);
 
-  /* --------------------------------------------------------------- mirror */
   const [options, setOptions] = useState<MirrorOptions>(DEFAULT_OPTIONS);
-  const [mirroring, setMirroring] = useState(false);
-  const [canvasStream, setCanvasStream] = useState<MirrorStreamInfo | null>(null);
-  const [launched, setLaunched] = useState<LaunchedSession | null>(null);
   const [recording, setRecording] = useState(false);
-  const [recordPath, setRecordPath] = useState('');
+  const [capture, setCapture] = useState<Capture | null>(null);
   const [replay, setReplay] = useState<ReplayStatus | null>(null);
   const [replayClip, setReplayClip] = useState<ReplayClip | null>(null);
   const [replayBusy, setReplayBusy] = useState(false);
   const [floatNote, setFloatNote] = useState('');
   const mirrorRef = useRef<HTMLDivElement | null>(null);
 
-  /* --------------------------------------------------------------- logcat */
   const [paused, setPaused] = useState(false);
   const [streaming, setStreaming] = useState(false);
 
-  /* --------------------------------------------------------------- status */
   const [adbVersion, setAdbVersion] = useState('');
   const [adbPath, setAdbPath] = useState('');
   const [mcp, setMcp] = useState<McpStatus | null>(null);
   const [proxy, setProxy] = useState<ProxyStatus | null>(null);
   const [appLogs, setAppLogs] = useState<string[]>([]);
 
-  /* --------------------------------------------------- modals & settings */
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => getThemeMode());
   const [exporting, setExporting] = useState(false);
   const [wifiOpen, setWifiOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [background, setBackground] = useState<BackgroundPreferences | null>(null);
   const [savedProfiles, setSavedProfiles] = useState<Record<string, MirrorOptions>>({});
 
-  /* -------------------------------------------------------------- catalog */
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [emulator, setEmulator] = useState<EmulatorInfo | null>(null);
   const [install, setInstall] = useState<CatalogInstallStatus | null>(null);
 
-  /* --------------------------------------------------------- bug timeline */
   const [actions, setActions] = useState<string[]>([]);
 
-  /* ------------------------------------------------------------ mcp modal */
   const [mcpOpen, setMcpOpen] = useState(false);
-  const [mcpSnippet, setMcpSnippet] = useState('');
-  const [mcpTools, setMcpTools] = useState<McpTool[]>([]);
-  const [mcpAgents, setMcpAgents] = useState<DetectedAgent[]>([]);
-  const [mcpAgentBusy, setMcpAgentBusy] = useState('');
-  const [mcpPort, setMcpPort] = useState(8765);
-  const [mcpToken, setMcpToken] = useState('');
-  const [mcpToolQuery, setMcpToolQuery] = useState('');
 
   const pageRef = useRef(page);
   pageRef.current = page;
-  const mirroringRef = useRef(mirroring);
-  mirroringRef.current = mirroring;
+  const mirroringRef = useRef(false);
 
   const notify = useCallback((tone: NoticeTone, text: string) => {
     if (!text) return;
@@ -229,60 +183,65 @@ function AppInner() {
       try {
         return await call();
       } catch (issue) {
-        notify('error', `${label}: ${String(issue)}`);
+        notify('error', t('{label} failed. {error}', { label, error: String(issue) }));
         return null;
       } finally {
         setBusy('');
       }
     },
-    [notify]
+    [notify, t]
   );
 
-  /* Only park the native HWND when using the fallback Win32 embedded surface. */
+  const { devices, refresh: refreshDevices } = useDevices((error) =>
+    notify('error', t('Could not list devices. {error}', { error }))
+  );
+  const known = useKnownDevices();
+  const emulators = useEmulators(devices, notify);
+  const setSerial = useCallback(
+    (next: string) => {
+      const device = devices.find((entry) => entry.serial === next);
+      setSelection({ serial: next, identity: device ? identityOf(device) : next });
+    },
+    [devices]
+  );
+
+  const mirror = useMirrorController({
+    serial,
+    identity: selection.identity,
+    devices,
+    options,
+    viewportRef: mirrorRef,
+    onLivePage: () => pageRef.current === 'live',
+    showLivePage: () => navigateTo('live'),
+    notify,
+    pushAction,
+    select: setSerial
+  });
+  const mirroring = mirror.active !== null;
+  mirroringRef.current = mirroring;
+
   useEffect(() => {
-    if (page === 'live' || !mirroring || canvasStream?.wsUrl) return;
-    void api.setMirrorBounds({ x: 0, y: 0, width: 2, height: 2, visible: false, rounded: false });
-  }, [page, mirroring, canvasStream?.wsUrl]);
-
-  /* ------------------------------------------------------------ discovery */
-
-  const applyDeviceList = useCallback((list: Device[]) => {
-    setDevices((prev) => (sameDevices(prev, list) ? prev : list));
-    setSerial((current) => {
-      if (current && list.some((device) => device.serial === current)) return current;
-      const online = list.find((device) => device.state === 'device');
-      return online ? online.serial : list.length > 0 ? list[0].serial : '';
+    setSelection((current) => {
+      const next = followSelection(current, devices, (identity) =>
+        mirror.sessions.some((session) => session.identity === identity)
+      );
+      return next.serial === current.serial && next.identity === current.identity ? current : next;
     });
-  }, []);
-
-  const devicesError = useRef('');
-  const refreshDevices = useCallback(async () => {
-    try {
-      const list = await api.listDevices();
-      applyDeviceList(list);
-      devicesError.current = '';
-    } catch (issue) {
-      const message = `adb devices: ${String(issue)}`;
-      if (devicesError.current !== message) {
-        devicesError.current = message;
-        notify('error', message);
-      }
-    }
-  }, [applyDeviceList, notify]);
+  }, [devices, mirror.sessions]);
 
   const refreshAvds = useCallback(async () => {
     try {
       setAvds(await api.listAvds());
     } catch (issue) {
-      notify('error', `AVDs: ${String(issue)}`);
+      notify('error', t('Could not list virtual devices. {error}', { error: String(issue) }));
     }
-  }, [notify]);
+  }, [notify, t]);
 
   const loadImages = useCallback(async () => {
     try {
       setImages(await api.listSystemImages());
     } catch (issue) {
-      notify('error', t('System images: {error}', { error: String(issue) }));
+      notify('error', t('Could not list system images. {error}', { error: String(issue) }));
     }
   }, [notify, t]);
 
@@ -292,12 +251,12 @@ function AppInner() {
       setCatalog(list);
       setEmulator(emu);
     } catch (issue) {
-      notify('error', `Catalog: ${String(issue)}`);
+      notify('error', t('Could not load the image catalog. {error}', { error: String(issue) }));
     }
-  }, [notify]);
+  }, [notify, t]);
 
   useEffect(() => {
-    void refreshDevices();
+    void api.backgroundPreferences().then(setBackground).catch(() => setBackground(null));
     void refreshAvds();
     void loadImages();
     void api.emulatorInfo().then(setEmulator).catch(() => {});
@@ -312,22 +271,17 @@ function AppInner() {
         setAdbVersion('');
         setAdbPath('');
       });
-  }, [refreshDevices, refreshAvds, loadImages]);
+  }, [refreshAvds, loadImages]);
 
-  /* Defer expensive remote `sdkmanager --list` catalog query until user opens Catalog. */
+  useEffect(() => {
+    void api.setTrayLabels(t('Open DroidDock'), t('Quit DroidDock')).catch(() => {});
+  }, [locale, t]);
+
   useEffect(() => {
     if (page === 'catalog' && !catalog) {
       void refreshCatalog();
     }
   }, [page, catalog, refreshCatalog]);
-
-  /* Fallback poll widened to 15s because `devices-changed` pushes updates live. */
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      void refreshDevices();
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [refreshDevices]);
 
   useEffect(() => {
     if (!serial) {
@@ -353,296 +307,20 @@ function AppInner() {
     };
   }, [serial, devices, info]);
 
-  /* Resolve `emu avd name` ONCE per running emulator serial (cached in `emuFetchedRef`)
-     instead of spawning `adb emu avd name` on every discovery tick! */
-  useEffect(() => {
-    const activeEmuSerials = new Set(
-      devices
-        .filter((device) => device.serial.startsWith('emulator-'))
-        .map((device) => device.serial)
-    );
+  useEffect(
+    () =>
+      follow<AppLog>('scrcpy-log', (entry) => {
+        const message = typeof entry === 'string' ? entry : (entry?.message ?? '');
+        if (!message) return;
+        const level = typeof entry === 'string' ? 'info' : (entry.level ?? 'info');
+        const stamp = typeof entry === 'string' ? '' : (entry.timestamp ?? '');
+        setAppLogs((previous) => [...previous, `${stamp} [${level}] ${message}`.trim()].slice(-2000));
+      }),
+    []
+  );
 
-    /* Prune disconnected emulators so recycled `emulator-5554` ports re-resolve. */
-    let prunedAny = false;
-    for (const cached of Array.from(emuFetchedRef.current)) {
-      if (!activeEmuSerials.has(cached)) {
-        emuFetchedRef.current.delete(cached);
-        prunedAny = true;
-      }
-    }
-    if (prunedAny) {
-      setEmuNames((current) => {
-        const next: Record<string, string> = {};
-        for (const [k, v] of Object.entries(current)) {
-          if (activeEmuSerials.has(k)) next[k] = v;
-        }
-        return next;
-      });
-    }
-
-    const unfetched = devices
-      .filter(
-        (device) =>
-          device.serial.startsWith('emulator-') &&
-          device.state === 'device' &&
-          !emuFetchedRef.current.has(device.serial)
-      )
-      .map((device) => device.serial);
-
-    if (unfetched.length === 0) return;
-
-    let alive = true;
-    void Promise.all(
-      unfetched.map(async (target) => {
-        try {
-          return [target, await api.avdName(target)] as const;
-        } catch {
-          return [target, ''] as const;
-        }
-      })
-    ).then((entries) => {
-      if (!alive) return;
-      setEmuNames((current) => {
-        let changed = false;
-        const next = { ...current };
-        for (const [key, value] of entries) {
-          const clean = value.trim();
-          if (clean) {
-            emuFetchedRef.current.add(key);
-            if (next[key] !== clean) {
-              next[key] = clean;
-              changed = true;
-            }
-          }
-        }
-        return changed ? next : current;
-      });
-    });
-
-    return () => {
-      alive = false;
-    };
-  }, [devices]);
-
-  useEffect(() => {
-    const activeEmuSerials = new Set(
-      devices
-        .filter((device) => device.serial.startsWith('emulator-'))
-        .map((device) => device.serial)
-    );
-    for (const ready of Array.from(readyEmusRef.current)) {
-      if (!activeEmuSerials.has(ready)) {
-        readyEmusRef.current.delete(ready);
-      }
-    }
-
-    const pending = devices
-      .filter(
-        (device) =>
-          device.serial.startsWith('emulator-') &&
-          !readyEmusRef.current.has(device.serial) &&
-          !stoppingTargets.has(device.serial)
-      );
-
-    if (pending.length === 0) {
-      setBootingSerials((current) => (current.size === 0 ? current : new Set()));
-      return;
-    }
-
-    /* Mark any newly discovered emulator as booting until Android confirms `sys.boot_completed=1`. */
-    setBootingSerials((current) => {
-      const next = new Set(pending.map((d) => d.serial));
-      if (next.size === current.size && [...next].every((s) => current.has(s))) return current;
-      return next;
-    });
-
-    let alive = true;
-    let timer = 0;
-
-    const checkBoot = async () => {
-      if (!alive) return;
-      const stillBooting: string[] = [];
-      const justFinished: string[] = [];
-
-      await Promise.all(
-        pending.map(async (device) => {
-          if (device.state !== 'device') {
-            stillBooting.push(device.serial);
-            return;
-          }
-          try {
-            const booted = await api.emulatorBootCompleted(device.serial);
-            if (booted) {
-              readyEmusRef.current.add(device.serial);
-              justFinished.push(device.serial);
-            } else {
-              stillBooting.push(device.serial);
-            }
-          } catch {
-            stillBooting.push(device.serial);
-          }
-        })
-      );
-
-      if (!alive) return;
-      setBootingSerials((current) => {
-        const next = new Set(stillBooting);
-        if (next.size === current.size && [...next].every((s) => current.has(s))) return current;
-        return next;
-      });
-
-      if (justFinished.length > 0) {
-        for (const s of justFinished) {
-          const resolvedName = emuNames[s] || '';
-          if (resolvedName) {
-            setStartingAvds((current) => {
-              if (!current.has(resolvedName)) return current;
-              const next = new Set(current);
-              next.delete(resolvedName);
-              return next;
-            });
-            notify('success', t('{name} is ready.', { name: resolvedName }));
-          }
-        }
-        void refreshDevices();
-      }
-
-      if (alive && stillBooting.length > 0) {
-        timer = window.setTimeout(() => void checkBoot(), 1200);
-      }
-    };
-
-    void checkBoot();
-    return () => {
-      alive = false;
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [devices, emuNames, notify, refreshDevices, stoppingTargets, t]);
-
-  /* Clear stopping markers once `stop_avd` finished and the emulator is gone from `adb devices`. */
-  useEffect(() => {
-    if (stoppingTargets.size === 0) return;
-    const activeSerials = new Set(devices.map((d) => d.serial));
-    const activeNames = new Set(Object.values(emuNames).filter(Boolean));
-    setStoppingTargets((current) => {
-      let changed = false;
-      const next = new Set<string>();
-      for (const item of current) {
-        if (stoppingInFlightRef.current.has(item)) {
-          next.add(item);
-          continue;
-        }
-        const stillPresent = item.startsWith('emulator-')
-          ? activeSerials.has(item)
-          : activeNames.has(item);
-        if (stillPresent) next.add(item);
-        else changed = true;
-      }
-      return changed ? next : current;
-    });
-  }, [devices, emuNames, stoppingTargets.size]);
-
-  useEffect(() => {
-    if (startingAvds.size === 0) return;
-    const readyNames = new Set(
-      Object.entries(emuNames)
-        .filter(([emuSerial]) => readyEmusRef.current.has(emuSerial) && !bootingSerials.has(emuSerial))
-        .map(([, name]) => name)
-    );
-    if (readyNames.size === 0) return;
-    setStartingAvds((current) => {
-      const next = new Set([...current].filter((name) => !readyNames.has(name)));
-      if (next.size === current.size) return current;
-      for (const name of current) {
-        if (!next.has(name)) {
-          notify('success', t('{name} is ready.', { name }));
-        }
-      }
-      return next;
-    });
-  }, [emuNames, bootingSerials, startingAvds.size, notify, t]);
-
-  /* --------------------------------------------------------------- events */
-
-  useEffect(() => {
-    const stops: (() => void)[] = [];
-    let disposed = false;
-    const keep = (unlisten: () => void) => {
-      if (disposed) unlisten();
-      else stops.push(unlisten);
-    };
-
-    void listen<Device[]>('devices-changed', (event) => {
-      if (Array.isArray(event.payload)) {
-        applyDeviceList(event.payload);
-      }
-    })
-      .then(keep)
-      .catch(() => {});
-
-    void listen<MirrorTelemetry>('mirror-telemetry', (event) => {
-      const payload = event.payload;
-      if (!payload) return;
-      if (payload.owner && payload.owner !== 'main') return;
-      if (stoppingMirrorRef.current && payload.running) return;
-      setMirroring(Boolean(payload.running));
-      if (!payload.running) {
-        setCanvasStream(null);
-      }
-    })
-      .then(keep)
-      .catch(() => {});
-
-    void listen<unknown>('mirror-stopped', (event) => {
-      const owner = typeof event.payload === 'string' ? event.payload : '';
-      if (owner && owner !== 'main') return;
-      setMirroring(false);
-      setCanvasStream(null);
-    })
-      .then(keep)
-      .catch(() => {});
-
-    void listen<{ name?: string; message?: string }>('emulator-start-failed', (event) => {
-      const payload = event.payload;
-      if (!payload) return;
-      if (payload.name) {
-        setStartingAvds((current) => {
-          if (!current.has(payload.name!)) return current;
-          const next = new Set(current);
-          next.delete(payload.name!);
-          return next;
-        });
-      }
-      notify('error', payload.message || t('Could not start the emulator.'));
-    })
-      .then(keep)
-      .catch(() => {});
-
-    void listen<AppLog>('scrcpy-log', (event) => {
-      const entry = event.payload;
-      const message = typeof entry === 'string' ? entry : entry?.message ?? '';
-      if (!message) return;
-      const level = typeof entry === 'string' ? 'info' : entry.level ?? 'info';
-      const stamp = typeof entry === 'string' ? '' : entry.timestamp ?? '';
-      setAppLogs((previous) => [...previous, `${stamp} [${level}] ${message}`.trim()].slice(-2000));
-    })
-      .then(keep)
-      .catch(() => {});
-
-    return () => {
-      disposed = true;
-      for (const stop of stops) stop();
-    };
-  }, [applyDeviceList, notify]);
-
-  /* Calm background sync for recording, replay, MCP, and Proxy status. */
   useEffect(() => {
     const syncOnce = () => {
-      void api.mirrorRunning().then((running) => {
-        if (stoppingMirrorRef.current && running) return;
-        setMirroring(running);
-        if (!running) setCanvasStream(null);
-      }).catch(() => {});
       void api.recordRunning().then(setRecording).catch(() => setRecording(false));
       void api.replayStatus().then(setReplay).catch(() => setReplay(null));
       void api.mcpStatus().then(setMcp).catch(() => setMcp(null));
@@ -654,10 +332,6 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
-    if (!mirroring) setLaunched(null);
-  }, [mirroring]);
-
-  useEffect(() => {
     if (!install?.running) return;
     const poll = window.setInterval(() => {
       void api
@@ -667,7 +341,7 @@ function AppInner() {
           if (next.finished) {
             notify(
               next.ok ? 'success' : 'error',
-              next.ok ? t('Image installed.') : t('Failed: {line}', { line: next.lastLine })
+              next.ok ? t('Image installed.') : t('The download failed. {line}', { line: next.lastLine })
             );
             void refreshCatalog();
           }
@@ -677,122 +351,8 @@ function AppInner() {
     return () => window.clearInterval(poll);
   }, [install?.running, notify, refreshCatalog, t]);
 
-  /* --------------------------------------------------------------- mirror */
-
-  const starting = useRef(false);
-
-  const beginMirror = useCallback(
-    async (override?: MirrorOptions) => {
-      if (!serial) {
-        notify('error', t('Select a device before starting the mirror.'));
-        return;
-      }
-      const chosen = override ?? options;
-      const frame = mirrorRef.current?.getBoundingClientRect() ?? null;
-      const effectiveViewport =
-        frame && frame.width > 8 && frame.height > 8 ? frame : { width: 420, height: 900 };
-      const launch = resolveOptions(chosen, effectiveViewport);
-
-      /* Primary 60 FPS WebCodecs / Emulator-gRPC OffscreenCanvas pipeline. */
-      if (canUseCanvasMirror(chosen, serial)) {
-        const dpr = window.devicePixelRatio || 1;
-        const maxWidth = Math.max(320, Math.round(effectiveViewport.width * dpr * 1.05));
-        const maxHeight = Math.max(320, Math.round(effectiveViewport.height * dpr * 1.05));
-        try {
-          setBusy(
-            bootingSerials.has(serial)
-              ? t('Waiting for the emulator to finish starting…')
-              : t('Start mirror')
-          );
-          const stream = await api.startCanvasMirror(serial, launch, maxWidth, maxHeight);
-          setCanvasStream(stream);
-          setMirroring(true);
-          pushAction(`mirror start ${serial} (${stream.mode})`);
-          setLaunched({
-            requested: chosen.maxSize,
-            applied: launch.maxSize,
-            renderDriver: chosen.renderDriver,
-            renderFit: chosen.renderFit
-          });
-          setFloatNote('');
-          if (pageRef.current !== 'live') navigateTo('live');
-          return;
-        } catch (canvasErr) {
-          console.warn('start_canvas_mirror failed, falling back to start_mirror:', canvasErr);
-          setCanvasStream(null);
-        } finally {
-          setBusy('');
-        }
-      }
-
-      /* Fallback Win32 HWND / Detached Floating PiP window. */
-      if (chosen.maxSize === AUTO_MAX_SIZE && (!frame || frame.width < 8)) {
-        notify('error', t('Open the Live page so the automatic mirror can measure the screen.'));
-        return;
-      }
-      const bounds = readBounds(mirrorRef.current, pageRef.current === 'live');
-      const done = await guard(t('Start mirror'), () => api.startMirror(serial, launch, bounds));
-      if (done !== null) {
-        setCanvasStream(null);
-        setMirroring(true);
-        pushAction(`mirror start ${serial}${chosen.floating ? ` (${t('floating')})` : ''}`);
-        setLaunched({
-          requested: chosen.maxSize,
-          applied: launch.maxSize,
-          renderDriver: chosen.renderDriver,
-          renderFit: chosen.renderFit
-        });
-        setFloatNote('');
-      }
-    },
-    [bootingSerials, guard, navigateTo, notify, options, pushAction, serial, t]
-  );
-
-  const toggleMirror = useCallback(async () => {
-    if (starting.current) return;
-    if (mirroring) {
-      stoppingMirrorRef.current = true;
-      setMirroring(false);
-      setCanvasStream(null);
-      try {
-        const stopped = await guard(t('Stop mirror'), () => api.stopMirror());
-        if (stopped !== null) {
-          pushAction('mirror stop');
-        }
-      } finally {
-        window.setTimeout(() => {
-          stoppingMirrorRef.current = false;
-        }, 600);
-      }
-      return;
-    }
-    starting.current = true;
-    try {
-      await beginMirror();
-    } finally {
-      starting.current = false;
-    }
-  }, [beginMirror, guard, mirroring, pushAction, t]);
-
-  const retryMirror = useCallback(async () => {
-    if (starting.current) return;
-    if (options.floating && options.maxSize === AUTO_MAX_SIZE && !mirrorRef.current) {
-      notify('error', t('Open the Live page so the automatic mirror can measure the screen.'));
-      return;
-    }
-    starting.current = true;
-    try {
-      const stopped = await guard(t('Restart mirror'), () => api.stopMirror());
-      if (stopped !== null) {
-        setMirroring(false);
-        setCanvasStream(null);
-        pushAction('mirror stop');
-      }
-      await beginMirror();
-    } finally {
-      starting.current = false;
-    }
-  }, [beginMirror, guard, notify, options.floating, options.maxSize, pushAction, t]);
+  const toggleMirror = mirror.toggle;
+  const retryMirror = useCallback(() => mirror.restart(), [mirror.restart]);
 
   const setQuality = useCallback(
     (value: number) => {
@@ -812,31 +372,14 @@ function AppInner() {
     [pushAction]
   );
 
-  const applyWithRestart = useCallback(
-    async (next: MirrorOptions, why: string) => {
-      if (starting.current) return;
-      pushAction(why);
-      if (!mirroring) return;
-      starting.current = true;
-      try {
-        await guard(t('Restart mirror'), () => api.stopMirror());
-        setMirroring(false);
-        setCanvasStream(null);
-        await beginMirror(next);
-      } finally {
-        starting.current = false;
-      }
-    },
-    [beginMirror, guard, mirroring, pushAction, t]
-  );
-
   const toggleFloating = useCallback(
     (floating: boolean) => {
       const next = { ...options, floating };
       setOptions(next);
-      void applyWithRestart(next, `floating ${floating ? 'on' : 'off'}`);
+      pushAction(`floating ${floating ? 'on' : 'off'}`);
+      if (mirroring) void mirror.restart(next);
     },
-    [applyWithRestart, options]
+    [mirror.restart, mirroring, options, pushAction]
   );
 
   const setFloatPreset = useCallback(
@@ -875,7 +418,7 @@ function AppInner() {
           height: options.floatHeight,
           opacity: percent
         });
-        setFloatNote(applied.layered ? '' : t('The window refused WS_EX_LAYERED: opacity stayed at 100%.'));
+        setFloatNote(applied.layered ? '' : t('The window refused WS_EX_LAYERED, so opacity stayed at 100%.'));
       } catch (error) {
         setFloatNote(String(error));
       }
@@ -891,8 +434,6 @@ function AppInner() {
       t
     ]
   );
-
-  /* -------------------------------------------------------------- replay -- */
 
   const toggleReplay = useCallback(
     async (size: string) => {
@@ -910,7 +451,7 @@ function AppInner() {
           pushAction(t('replay start {size}', { size: size || t('native') }));
           notify(
             'info',
-            t('Buffer active: {secs}s segments, {size} ({ffmpeg}).', {
+            t('Buffer active with {secs}s segments, {size} ({ffmpeg}).', {
               secs: status.segmentSeconds,
               size: size || t('native resolution'),
               ffmpeg: status.ffmpeg
@@ -918,7 +459,7 @@ function AppInner() {
           );
         }
       } catch (error) {
-        notify('error', t('Replay: {error}', { error: String(error) }));
+        notify('error', t('The replay buffer failed. {error}', { error: String(error) }));
       } finally {
         setReplayBusy(false);
         void api.replayStatus().then(setReplay).catch(() => {});
@@ -933,12 +474,9 @@ function AppInner() {
       const clip = await api.saveReplay();
       setReplayClip(clip);
       pushAction(t('replay saved {secs}s', { secs: clip.seconds.toFixed(1) }));
-      notify(
-        'success',
-        t('{secs}s replay saved to {path}', { secs: clip.seconds.toFixed(1), path: clip.path })
-      );
+      setCapture({ path: clip.path, kind: 'replay' });
     } catch (error) {
-      notify('error', t('Save replay: {error}', { error: String(error) }));
+      notify('error', t('Could not save the replay. {error}', { error: String(error) }));
       throw error;
     } finally {
       setReplayBusy(false);
@@ -950,7 +488,7 @@ function AppInner() {
     if (!serial) return;
     const path = await guard(t('Screenshot'), () => api.screenshot(serial));
     if (typeof path === 'string') {
-      notify('success', t('Screenshot saved to {path}', { path }));
+      setCapture({ path, kind: 'screenshot' });
       pushAction('screenshot');
     } else {
       throw new Error('screenshot failed');
@@ -963,7 +501,7 @@ function AppInner() {
       const path = await guard(t('Stop recording'), () => api.stopRecord());
       if (path !== null) {
         setRecording(false);
-        if (typeof path === 'string' && path) setRecordPath(path);
+        if (typeof path === 'string' && path) setCapture({ path, kind: 'recording' });
         pushAction('record stop');
       }
       return;
@@ -971,7 +509,6 @@ function AppInner() {
     const started = await guard(t('Record'), () => api.startRecord(serial));
     if (typeof started === 'string') {
       setRecording(true);
-      setRecordPath('');
       pushAction('record start');
     }
   }, [guard, pushAction, recording, serial, t]);
@@ -996,15 +533,14 @@ function AppInner() {
   const androidKey = useCallback(
     async (key: string) => {
       if (!serial) return;
-      /* `<1ms` direct WebSocket hardware key path when canvas stream is live. */
-      if (mirroring && canvasStream?.wsUrl && sendLiveMirrorCommand(key)) {
+      if (mirror.active?.phase === 'live' && mirror.active.wsUrl && sendLiveMirrorCommand(key)) {
         pushAction(`key ${key}`);
         return;
       }
       const sent = await guard(t('Key {key}', { key }), () => api.sendKey(serial, key));
       if (sent !== null) pushAction(`key ${key}`);
     },
-    [canvasStream?.wsUrl, guard, mirroring, pushAction, serial, t]
+    [guard, mirror.active, pushAction, serial, t]
   );
 
   const captureBug = useCallback(async () => {
@@ -1021,7 +557,7 @@ function AppInner() {
     if (!serial) return;
     const address = await dialogs.prompt(t('adb Wi-Fi address'), '192.168.0.10:5555');
     if (!address) {
-      notify('warn', t('Wi-Fi connection cancelled: no address given.'));
+      notify('warn', t('No address given, so nothing was connected.'));
       return;
     }
     const out = await guard(t('Connect Wi-Fi'), () => api.connectWifi(serial, address));
@@ -1030,8 +566,6 @@ function AppInner() {
       void refreshDevices();
     }
   }, [dialogs, guard, notify, refreshDevices, serial, t]);
-
-  /* -------------------------------------------------------------- logcat */
 
   const toggleStream = useCallback(async () => {
     if (!serial) {
@@ -1053,143 +587,73 @@ function AppInner() {
     setLogcatPaused(next);
   }, [paused]);
 
-  /* -------------------------------------------------------- sdk / avds */
-
   const startAvd = useCallback(
-    async (name: string, headless = true) => {
-      /* Respond immediately on click so the row enters its booting state at 0 ms. */
-      setStartingAvds((current) => new Set(current).add(name));
+    (name: string, headless = true) => {
       navigateTo('devices');
-      try {
-        await api.startAvd(name, headless, 'host');
-        notify('info', t('Starting {name}… This may take a few seconds.', { name }));
-        window.setTimeout(() => {
-          setStartingAvds((current) => {
-            if (!current.has(name)) return current;
-            const next = new Set(current);
-            next.delete(name);
-            return next;
-          });
-        }, 120_000);
-        window.setTimeout(() => void refreshDevices(), 2000);
-        window.setTimeout(() => void refreshDevices(), 5000);
-      } catch (issue) {
-        setStartingAvds((current) => {
-          if (!current.has(name)) return current;
-          const next = new Set(current);
-          next.delete(name);
-          return next;
-        });
-        notify('error', String(issue));
-      }
+      return emulators.start(name, headless);
     },
-    [navigateTo, notify, refreshDevices, t]
+    [emulators.start, navigateTo]
   );
 
-  const stopAvd = useCallback(
-    async (target: string, avdName?: string) => {
-      const resolvedName =
-        avdName ||
-        emuNames[target] ||
-        (!target.startsWith('emulator-') ? target : '');
-
-      stoppingInFlightRef.current.add(target);
-      if (resolvedName) stoppingInFlightRef.current.add(resolvedName);
-      setStoppingTargets((current) => {
-        const next = new Set(current);
-        next.add(target);
-        if (resolvedName) next.add(resolvedName);
-        return next;
-      });
-      setBootingSerials((current) => {
-        if (!current.has(target)) return current;
-        const next = new Set(current);
-        next.delete(target);
-        return next;
-      });
-      if (resolvedName) {
-        setStartingAvds((current) => {
-          if (!current.has(resolvedName)) return current;
-          const next = new Set(current);
-          next.delete(resolvedName);
-          return next;
-        });
-      }
-
-      try {
-        await api.stopAvd(target, resolvedName || undefined);
-        stoppingInFlightRef.current.delete(target);
-        if (resolvedName) stoppingInFlightRef.current.delete(resolvedName);
-        notify('info', t('Emulator {name} stopped.', { name: resolvedName || target }));
-        /* If it was cancelled before ADB ever registered it, clear the badge cleanly now. */
-        if (!target.startsWith('emulator-')) {
-          setStoppingTargets((current) => {
-            const next = new Set(current);
-            next.delete(target);
-            if (resolvedName) next.delete(resolvedName);
-            return next;
-          });
-        }
-        window.setTimeout(() => void refreshDevices(), 500);
-        window.setTimeout(() => void refreshDevices(), 1500);
-        window.setTimeout(() => void refreshDevices(), 3000);
-        window.setTimeout(() => {
-          setStoppingTargets((current) => {
-            if (!current.has(target) && !(resolvedName && current.has(resolvedName))) return current;
-            const next = new Set(current);
-            next.delete(target);
-            if (resolvedName) next.delete(resolvedName);
-            return next;
-          });
-        }, 6000);
-      } catch (issue) {
-        stoppingInFlightRef.current.delete(target);
-        if (resolvedName) stoppingInFlightRef.current.delete(resolvedName);
-        setStoppingTargets((current) => {
-          const next = new Set(current);
-          next.delete(target);
-          if (resolvedName) next.delete(resolvedName);
-          return next;
-        });
-        notify('error', `${t('Stop emulator')}: ${String(issue)}`);
-      }
-    },
-    [emuNames, notify, refreshDevices, t]
-  );
+  const stopAvd = emulators.stop;
 
   const disconnectDevice = useCallback(
     async (target: string) => {
       if (!target) return;
-      stoppingInFlightRef.current.add(target);
-      setStoppingTargets((current) => new Set(current).add(target));
-      if (target === serial && mirroring) {
-        stoppingMirrorRef.current = true;
-        setMirroring(false);
-        setCanvasStream(null);
-        window.setTimeout(() => {
-          stoppingMirrorRef.current = false;
-        }, 600);
-      }
+      setDisconnecting((current) => new Set(current).add(target));
       try {
         await api.wifiDisconnect(target);
         notify('info', t('Device disconnected.'));
-        void refreshDevices();
-        window.setTimeout(() => void refreshDevices(), 600);
       } catch (issue) {
-        notify('error', `${t('Disconnect')}: ${String(issue)}`);
+        notify('error', t('Could not disconnect. {error}', { error: String(issue) }));
       } finally {
-        stoppingInFlightRef.current.delete(target);
-        window.setTimeout(() => {
-          setStoppingTargets((current) => {
-            if (!current.has(target)) return current;
-            const next = new Set(current);
-            next.delete(target);
-            return next;
-          });
-        }, 400);
+        setDisconnecting((current) => {
+          const next = new Set(current);
+          next.delete(target);
+          return next;
+        });
       }
     },
-    [mirroring, notify, refreshDevices, serial, t]
+    [notify, t]
+  );
+
+  const reconnectDevice = useCallback(
+    async (id: string) => {
+      try {
+        await api.connectKnownDevice(id);
+      } catch (issue) {
+        notify('error', t('Could not reconnect. {error}', { error: String(issue) }));
+      }
+    },
+    [notify, t]
+  );
+
+  const forgetDevice = useCallback(
+    async (id: string) => {
+      try {
+        await api.forgetKnownDevice(id);
+      } catch (issue) {
+        notify('error', t('Could not forget the device. {error}', { error: String(issue) }));
+      }
+    },
+    [notify, t]
+  );
+
+  const toggleKeepRunning = useCallback(
+    async (keepRunning: boolean) => {
+      try {
+        await api.setBackgroundPreferences({ keepRunning });
+        setBackground({ keepRunning });
+      } catch (issue) {
+        notify('error', t('Could not save the setting. {error}', { error: String(issue) }));
+      }
+    },
+    [notify, t]
+  );
+
+  const stoppingTargets = useMemo<ReadonlySet<string>>(
+    () => new Set([...emulators.stopping, ...disconnecting]),
+    [emulators.stopping, disconnecting]
   );
 
   const deleteAvd = useCallback(
@@ -1219,19 +683,17 @@ function AppInner() {
     async (image: string) => {
       const out = await guard(t('Install {image}', { image }), () => api.catalogInstall(image));
       if (typeof out === 'string') {
-        notify('info', t('Download started: {image}', { image }));
+        notify('info', t('Download of {image} started', { image }));
         setInstall({ running: true, image, progress: 0, lastLine: out, finished: false, ok: false, log: [] });
       }
     },
     [guard, notify, t]
   );
 
-  /* ------------------------------------------------------------- profiles */
-
   const saveProfile = useCallback(async () => {
     const name = await dialogs.prompt(t('Mirror profile name'));
     if (!name) {
-      notify('warn', t('Profile not saved: no name given.'));
+      notify('warn', t('No name given, so the profile was not saved.'));
       return;
     }
     const done = await guard(t('Save profile'), () => api.saveProfile(name, options));
@@ -1246,7 +708,7 @@ function AppInner() {
       setSavedProfiles(all ?? {});
       setProfilesOpen(true);
     } catch (issue) {
-      notify('error', t('Profiles: {error}', { error: String(issue) }));
+      notify('error', t('Could not load profiles. {error}', { error: String(issue) }));
     }
   }, [notify, t]);
 
@@ -1259,111 +721,15 @@ function AppInner() {
     [notify, t]
   );
 
-  /* ------------------------------------------------------------- mcp pane */
-
-  const openMcp = useCallback(async () => {
-    setMcpOpen(true);
-    try {
-      const [snippet, tools, detected] = await Promise.all([
-        api.mcpConfigSnippet(),
-        api.mcpListTools(),
-        api.mcpDetectAgents().catch(() => [] as DetectedAgent[])
-      ]);
-      setMcpSnippet(snippet);
-      setMcpTools(tools);
-      setMcpAgents(detected);
-    } catch (issue) {
-      setMcpSnippet('');
-      setMcpTools([]);
-      notify('error', `MCP: ${String(issue)}`);
-    }
-  }, [notify]);
-
-  const connectMcpAgent = useCallback(
-    async (agent: DetectedAgent, installSkill = true) => {
-      setMcpAgentBusy(agent.id);
-      try {
-        const effectivePort = mcp?.running ? mcp.port : mcpPort;
-        const effectiveToken = mcpToken.trim() || undefined;
-        const res = await api.mcpConnectAgent(agent.id, effectivePort, effectiveToken, installSkill);
-        setMcpAgents((prev) => prev.map((item) => (item.id === res.agent.id ? res.agent : item)));
-        notify('success', res.message);
-      } catch (issue) {
-        notify('error', `${agent.name}: ${String(issue)}`);
-      } finally {
-        setMcpAgentBusy('');
-      }
-    },
-    [mcp, mcpPort, mcpToken, notify]
-  );
-
-  const disconnectMcpAgent = useCallback(
-    async (agent: DetectedAgent) => {
-      setMcpAgentBusy(agent.id);
-      try {
-        const res = await api.mcpDisconnectAgent(agent.id, true);
-        setMcpAgents((prev) => prev.map((item) => (item.id === res.agent.id ? res.agent : item)));
-        notify('info', res.message);
-      } catch (issue) {
-        notify('error', `${agent.name}: ${String(issue)}`);
-      } finally {
-        setMcpAgentBusy('');
-      }
-    },
-    [notify]
-  );
-
-  const installMcpAgentSkill = useCallback(
-    async (agent: DetectedAgent) => {
-      setMcpAgentBusy(`skill:${agent.id}`);
-      try {
-        const res = await api.mcpInstallAgentSkill(agent.id);
-        setMcpAgents((prev) => prev.map((item) => (item.id === res.agent.id ? res.agent : item)));
-        notify('success', res.message);
-      } catch (issue) {
-        notify('error', `${agent.name}: ${String(issue)}`);
-      } finally {
-        setMcpAgentBusy('');
-      }
-    },
-    [notify]
-  );
-
-  const connectAllMcpAgents = useCallback(async () => {
-    const targets = mcpAgents.filter((a) => a.detected && (!a.mcpConnected || !a.skillInstalled));
-    if (targets.length === 0) return;
-    setMcpAgentBusy('__all__');
-    try {
-      const effectivePort = mcp?.running ? mcp.port : mcpPort;
-      const effectiveToken = mcpToken.trim() || undefined;
-      let okCount = 0;
-      for (const agent of targets) {
-        try {
-          await api.mcpConnectAgent(agent.id, effectivePort, effectiveToken, true);
-          okCount += 1;
-        } catch (issue) {
-          notify('error', `${agent.name}: ${String(issue)}`);
-        }
-      }
-      const refreshed = await api.mcpDetectAgents().catch(() => mcpAgents);
-      setMcpAgents(refreshed);
-      if (okCount > 0) {
-        notify('success', t('{n} agents configured (MCP + skill).', { n: okCount }));
-      }
-    } finally {
-      setMcpAgentBusy('');
-    }
-  }, [mcp, mcpAgents, mcpPort, mcpToken, notify, t]);
+  const openMcp = useCallback(() => setMcpOpen(true), []);
 
   const toggleMcp = useCallback(async () => {
-    const next = mcp?.running
-      ? await guard(t('Stop MCP'), () => api.mcpStop())
-      : await guard(t('Start MCP'), () => api.mcpStart(mcpPort, mcpToken.trim() || undefined));
-    if (next) {
-      setMcp(next as McpStatus);
-      setMcpSnippet(await api.mcpConfigSnippet().catch(() => ''));
-    }
-  }, [guard, mcp, mcpPort, mcpToken, t]);
+    const next = await guard(t('MCP server'), async () => {
+      const current = mcp ?? (await api.mcpStatus());
+      return current.running ? api.mcpStop() : api.mcpStart(current.port, current.token ?? undefined);
+    });
+    if (next) setMcp(next as McpStatus);
+  }, [guard, mcp, t]);
 
   const exportAppLogs = useCallback(async () => {
     setExporting(true);
@@ -1371,13 +737,11 @@ function AppInner() {
       const path = await api.exportAppLog(appLogs, 'droiddock-app');
       notify('success', t('Logs saved to {path}', { path }));
     } catch (issue) {
-      notify('error', t('Export logs: {error}', { error: String(issue) }));
+      notify('error', t('Could not export the logs. {error}', { error: String(issue) }));
     } finally {
       setExporting(false);
     }
   }, [appLogs, notify, t]);
-
-  /* ------------------------------------------------------------- shortcuts */
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1389,8 +753,6 @@ function AppInner() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-
-  /* -------------------------------------------------------------- palette */
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const navGroup = t('Navigation');
@@ -1458,7 +820,7 @@ function AppInner() {
       { id: 'logcat-pause', group: logcatGroup, label: paused ? t('Resume logcat') : t('Pause logcat'), icon: ScrollText, run: togglePause },
       { id: 'avds', group: devicesGroup, label: t('Reload AVDs'), icon: RefreshCw, run: () => void refreshAvds() },
       { id: 'catalog', group: devicesGroup, label: t('Reload Catalog'), icon: RefreshCw, run: () => void refreshCatalog() },
-      { id: 'mcp', group: serversGroup, label: t('MCP: configuration and tools'), icon: Server, run: () => void openMcp() },
+      { id: 'mcp', group: serversGroup, label: t('MCP server settings'), icon: Server, run: openMcp },
       { id: 'mcp-toggle', group: serversGroup, label: mcp?.running ? t('Stop MCP server') : t('Start MCP server'), icon: Server, run: () => void toggleMcp() },
       { id: 'settings', group: appGroup, label: t('Settings'), icon: Settings, run: () => setSettingsOpen(true) },
       { id: 'export-logs', group: appGroup, label: t('Download app logs'), icon: Download, run: () => void exportAppLogs() },
@@ -1473,7 +835,7 @@ function AppInner() {
         icon: Zap,
         run: () => {
           setOptions({ ...DEFAULT_OPTIONS, ...preset });
-          notify('info', t('Preset applied: {name}', { name: t(name) }));
+          notify('info', t('Preset {name} applied', { name: t(name) }));
         }
       });
     }
@@ -1495,8 +857,6 @@ function AppInner() {
     toggleMcp, toggleMirror, togglePause, toggleRecord, toggleReplay, toggleStream
   ]);
 
-  /* ---------------------------------------------------------------- status */
-
   const status = useMemo<ShellStatus>(
     () => ({
       ready: Boolean(adbVersion),
@@ -1506,9 +866,10 @@ function AppInner() {
       proxy,
       recording,
       mirroring,
-      deviceCount: devices.length
+      deviceCount: devices.length,
+      keepRunning: background?.keepRunning ?? false
     }),
-    [adbVersion, adbPath, devices.length, mcp, mirroring, proxy, recording]
+    [adbVersion, adbPath, background?.keepRunning, devices.length, mcp, mirroring, proxy, recording]
   );
 
   const device = useMemo(() => devices.find((entry) => entry.serial === serial) ?? null, [devices, serial]);
@@ -1534,9 +895,18 @@ function AppInner() {
           <LiveView
             {...viewProps}
             mirrorRef={mirrorRef}
-            canvasStream={canvasStream}
+            devices={devices}
+            identity={selection.identity}
+            sessions={mirror.sessions}
+            starting={mirror.starting}
+            onSelectDevice={setSerial}
+            onAddDevice={(target) => {
+              setSerial(target);
+              void mirror.start(target);
+            }}
+            onStopSession={(session) => void mirror.stop(session)}
+            onPairWifi={() => setWifiOpen(true)}
             recording={recording}
-            recordPath={recordPath}
             actions={actions}
             onToggleMirror={() => void toggleMirror()}
             onScreenshot={screenshot}
@@ -1565,7 +935,7 @@ function AppInner() {
             onReplayToggle={(size) => void toggleReplay(size)}
             onReplaySave={saveReplay}
             options={options}
-            launched={launched}
+            launched={mirror.launched}
           />
         );
       case 'logcat':
@@ -1602,10 +972,14 @@ function AppInner() {
             devices={devices}
             avds={avds}
             sdk={sdk}
-            emuNames={emuNames}
-            startingAvds={startingAvds}
-            bootingSerials={bootingSerials}
+            emuNames={emulators.names}
+            startingAvds={emulators.starting}
+            bootingSerials={emulators.booting}
             stoppingTargets={stoppingTargets}
+            known={known}
+            sessions={mirror.sessions}
+            onReconnect={(id) => void reconnectDevice(id)}
+            onForget={(id) => void forgetDevice(id)}
             images={images}
             busy={busy}
             onSelect={setSerial}
@@ -1663,7 +1037,7 @@ function AppInner() {
       onNavigate={navigateTo}
       devices={devices}
       avds={avds}
-      emuNames={emuNames}
+      emuNames={emulators.names}
       serial={serial}
       info={info}
       logcatOn={streaming}
@@ -1671,6 +1045,7 @@ function AppInner() {
       onClearNotice={clearToasts}
       toasts={toasts}
       onDismissToast={dismissToast}
+      tray={capture ? <CaptureCard capture={capture} notify={notify} onClose={() => setCapture(null)} /> : null}
       status={status}
       commands={commands}
       onSelectSerial={setSerial}
@@ -1680,15 +1055,13 @@ function AppInner() {
       onPairWifi={() => setWifiOpen(true)}
       onRefreshDevices={() => void refreshDevices()}
       onWindow={(action) => void windowAction(action)}
-      onOpenMcp={() => void openMcp()}
+      onOpenMcp={openMcp}
       onOpenSettings={() => setSettingsOpen(true)}
     >
       {CACHED_PAGES.map((cachedPage) => {
         if (!visitedPages.has(cachedPage) && page !== cachedPage) return null;
         const active = page === cachedPage;
-        /* Keep active canvas mirror composited off-screen when user switches to
-           `Design` or `Accessibility` so `captureLiveMirrorDataUrl()` stays live! */
-        const keepCanvasWarm = !active && cachedPage === 'live' && mirroring && Boolean(canvasStream?.wsUrl);
+        const keepCanvasWarm = !active && cachedPage === 'live' && Boolean(mirror.active?.wsUrl);
         return (
           <div
             key={cachedPage}
@@ -1705,226 +1078,7 @@ function AppInner() {
 
       {renderUncachedActivePage()}
 
-      <ModalSurface
-        open={mcpOpen}
-        onClose={() => setMcpOpen(false)}
-        ariaLabel={t('MCP server')}
-        className="palette mcp-dialog"
-      >
-        <div className="mcp-head">
-          <div className="mcp-head-title">
-            <h2>{t('MCP server')}</h2>
-            <span className={mcp?.running ? 'mcp-state on' : 'mcp-state'}>
-              {mcp?.running ? t('running, {n} reqs', { n: mcp.requests ?? 0 }) : t('stopped')}
-            </span>
-            <span className="mcp-meta-pill">
-              {mcp?.authRequired ? t('bearer auth') : t('no auth')}
-            </span>
-            {mcp?.running ? <span className="mcp-meta-pill mono">{mcp.uptimeSeconds ?? 0}s</span> : null}
-          </div>
-          <IconButton size="sm" tip={t('Close (Esc)')} aria-label={t('Close')} onClick={() => setMcpOpen(false)}>
-            <X size={14} />
-          </IconButton>
-        </div>
-
-        <div className="mcp-url">
-          <span className="mono">{mcp?.endpoint || `http://127.0.0.1:${mcpPort}/mcp`}</span>
-          <CopyButton
-            size="sm"
-            value={mcp?.endpoint || `http://127.0.0.1:${mcpPort}/mcp`}
-            tip={t('Copy URL')}
-          />
-        </div>
-
-        <div className="mcp-config">
-          <Field label={t('Port')} className="mcp-port-field">
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              value={mcpPort}
-              disabled={mcp?.running}
-              onChange={(event) => setMcpPort(Number(event.target.value) || 0)}
-            />
-          </Field>
-          <Field label={t('Bearer token (optional)')} className="mcp-token-field">
-            <div className="mcp-token-row">
-              <input
-                type="text"
-                className="mono"
-                value={mcpToken}
-                disabled={mcp?.running}
-                placeholder={t('empty = no auth')}
-                onChange={(event) => setMcpToken(event.target.value)}
-              />
-              <button
-                type="button"
-                className="emu-btn"
-                disabled={mcp?.running}
-                onClick={() => setMcpToken(crypto.randomUUID().replace(/-/g, ''))}
-              >
-                {t('Generate')}
-              </button>
-            </div>
-          </Field>
-        </div>
-
-        <div className="mcp-actions">
-          <button
-            type="button"
-            className={mcp?.running ? 'emu-btn danger' : 'emu-btn primary'}
-            onClick={() => void toggleMcp()}
-          >
-            {mcp?.running ? t('Stop server') : t('Start server')}
-          </button>
-          <CopyButton value={mcpSnippet} label={t('Copy snippet')} />
-          <button type="button" className="emu-btn ghost" onClick={() => void openMcp()}>
-            <RefreshCw size={13} /> {t('Reload')}
-          </button>
-        </div>
-
-        <section className="mcp-agents-section" aria-label={t('Detected agents')}>
-          <div className="mcp-agents-head">
-            <span className="palette-group">
-              {t('Detected agents ({n})', { n: mcpAgents.filter((a) => a.detected).length })}
-            </span>
-            {mcpAgents.some((a) => a.detected && (!a.mcpConnected || !a.skillInstalled)) ? (
-              <button
-                type="button"
-                className="emu-btn sm primary"
-                disabled={!!mcpAgentBusy}
-                onClick={() => void connectAllMcpAgents()}
-              >
-                <Link2 size={12} /> {t('Connect all')}
-              </button>
-            ) : null}
-          </div>
-
-          {mcpAgents.filter((a) => a.detected).length === 0 ? (
-            <p className="vw-note">{t('No supported local agents detected on this PC.')}</p>
-          ) : (
-            <div className="mcp-agents-list">
-              {mcpAgents
-                .filter((a) => a.detected)
-                .map((agent) => {
-                  const fullyConnected = agent.mcpConnected && agent.skillInstalled;
-                  const rowBusy =
-                    mcpAgentBusy === '__all__' ||
-                    mcpAgentBusy === agent.id ||
-                    mcpAgentBusy === `skill:${agent.id}`;
-                  return (
-                    <div className="mcp-agent-row" key={agent.id} data-tip={agent.configPath}>
-                      <div className="mcp-agent-info">
-                        <b>{agent.name}</b>
-                        <div className="mcp-agent-badges">
-                          <span className={agent.mcpConnected ? 'mcp-agent-tag on' : 'mcp-agent-tag'}>
-                            {agent.mcpConnected ? t('MCP connected') : t('MCP off')}
-                          </span>
-                          <span className={agent.skillInstalled ? 'mcp-agent-tag on' : 'mcp-agent-tag'}>
-                            {agent.skillInstalled ? t('Skill installed') : t('No skill')}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="mcp-agent-actions">
-                        {fullyConnected ? (
-                          <>
-                            <button
-                              type="button"
-                              className="emu-btn sm ghost"
-                              disabled={rowBusy}
-                              data-tip={t('Re-sync MCP config and skill')}
-                              onClick={() => void connectMcpAgent(agent, true)}
-                            >
-                              <Check size={12} /> {t('Connected')}
-                            </button>
-                            <IconButton
-                              size="sm"
-                              tone="danger"
-                              disabled={rowBusy}
-                              tip={t('Disconnect {name}', { name: agent.name })}
-                              aria-label={t('Disconnect {name}', { name: agent.name })}
-                              onClick={() => void disconnectMcpAgent(agent)}
-                            >
-                              <Unlink size={13} />
-                            </IconButton>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="emu-btn sm"
-                              disabled={rowBusy}
-                              data-tip={t('Add DroidDock MCP server and skill automatically')}
-                              onClick={() => void connectMcpAgent(agent, true)}
-                            >
-                              <Link2 size={12} /> {agent.skillInstalled ? t('Connect') : t('Connect + Skill')}
-                            </button>
-                            {!agent.skillInstalled ? (
-                              <button
-                                type="button"
-                                className="emu-btn sm ghost"
-                                disabled={rowBusy}
-                                data-tip={t('Install only the DroidDock skill ({path})', { path: agent.skillPath })}
-                                onClick={() => void installMcpAgentSkill(agent)}
-                              >
-                                <Sparkles size={12} /> {t('Skill')}
-                              </button>
-                            ) : null}
-                            {agent.mcpConnected ? (
-                              <IconButton
-                                size="sm"
-                                tone="danger"
-                                disabled={rowBusy}
-                                tip={t('Disconnect {name}', { name: agent.name })}
-                                aria-label={t('Disconnect {name}', { name: agent.name })}
-                                onClick={() => void disconnectMcpAgent(agent)}
-                              >
-                                <Unlink size={13} />
-                              </IconButton>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </section>
-
-        <details className="mcp-snippet-fold">
-          <summary className="vw-subhead">{t('Manual JSON configuration')}</summary>
-          <pre className="mono mcp-snippet">{mcpSnippet || t('Snippet unavailable.')}</pre>
-        </details>
-
-        <div className="mcp-tools-section">
-          <div className="mcp-tools-head">
-            <span className="palette-group">{t('Tools ({n})', { n: mcpTools.length })}</span>
-            <input
-              type="search"
-              className="mcp-tools-search"
-              value={mcpToolQuery}
-              placeholder={t('Filter tools…')}
-              aria-label={t('Filter tools…')}
-              onChange={(event) => setMcpToolQuery(event.target.value)}
-            />
-          </div>
-          <div className="mcp-tools-list">
-            {mcpTools
-              .filter((tool) => {
-                const q = mcpToolQuery.trim().toLowerCase();
-                if (!q) return true;
-                return tool.name.toLowerCase().includes(q) || tool.description.toLowerCase().includes(q);
-              })
-              .map((tool) => (
-                <div className="mcp-tool-row" key={tool.name}>
-                  <b className="mono">{tool.name}</b>
-                  <small>{tool.description}</small>
-                </div>
-              ))}
-          </div>
-        </div>
-      </ModalSurface>
+      <McpDialog open={mcpOpen} onClose={() => setMcpOpen(false)} status={mcp} onStatus={setMcp} notify={notify} />
 
       <ModalSurface
         open={settingsOpen}
@@ -1978,6 +1132,18 @@ function AppInner() {
           />
         </div>
 
+        {background ? (
+          <div className="set-sec">
+            <span className="set-label">{t('Background')}</span>
+            <Switch
+              label={t('Keep running when the window closes')}
+              hint={t('DroidDock stays in the system tray, so paired phones keep their connection.')}
+              on={background.keepRunning}
+              onToggle={(next) => void toggleKeepRunning(next)}
+            />
+          </div>
+        ) : null}
+
         <div className="set-sec">
           <span className="set-label">{t('Servers')}</span>
           <div className="set-rows">
@@ -2006,7 +1172,7 @@ function AppInner() {
               className="emu-btn ghost"
               onClick={() => {
                 setSettingsOpen(false);
-                void openMcp();
+                openMcp();
               }}
             >
               <Server size={13} /> {t('MCP configuration')}
