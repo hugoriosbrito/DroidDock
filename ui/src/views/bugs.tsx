@@ -1,7 +1,3 @@
-/* Bugs tab: one click collects the four-member bundle (screenshot, logcat,
-   dumpsys and device info) around a user-written action timeline. The logcat
-   buffer shown here is the one the shell already keeps in memory. */
-
 import { useEffect, useState } from 'react';
 import { Bug, Download, Plus, ScrollText, Timer, Trash2, X } from 'lucide-react';
 import { ConfirmAction, CopyButton, Empty, Kv, Panel, Select, StatefulButton, Toolbar, bytes } from '../components/kit';
@@ -14,19 +10,14 @@ export type BugsProps = ViewProps & {
   lines: LogItem[];
 };
 
-/** Capture windows offered by the selector, in seconds. */
 const SECONDS = [5, 10, 15, 30, 60];
-/** Timeline entries kept in memory. */
 const MAX_ACTIONS = 200;
-/** How many buffered logcat lines are previewed. */
 const TAIL = 40;
 
-/** Local wall-clock stamp for one timeline entry. */
 function stamp(): string {
   return new Date().toLocaleTimeString(localeTag());
 }
 
-/** One logcat line in the `timestamp level message` shape the export uses. */
 function formatLine(line: LogItem): string {
   return `${line.timestamp} ${line.level} ${line.message}`;
 }
@@ -41,7 +32,6 @@ export function BugsView(props: BugsProps) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
-  // A bundle is a reading of one device; it must not outlive a serial switch.
   useEffect(() => {
     setBundle(null);
   }, [serial]);
@@ -52,7 +42,6 @@ export function BugsView(props: BugsProps) {
     setDraft('');
   };
 
-  /** Runs the real capture; the bundle only ever shows what the backend returned. */
   const capture = async () => {
     if (!serial) return;
     setBusy(t('Capturing bug…'));
@@ -78,7 +67,7 @@ export function BugsView(props: BugsProps) {
     try {
       const path = await api.exportLogcat(lines.map(formatLine), 'droiddock-bug-' + Date.now() + '.log');
       onAction(`logcat export -> ${path}`);
-      notify('info', t('Logcat exported: {path}', { path }));
+      notify('info', t('Logcat exported to {path}', { path }));
     } catch (issue) {
       const message = String(issue);
       setError(message);

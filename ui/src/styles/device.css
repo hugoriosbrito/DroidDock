@@ -1,12 +1,4 @@
-/* ==========================================================================
-   Device-tab views (views/device.tsx, a11yview.tsx, bugs.tsx, performance.tsx,
-   androidauto.tsx). Supports both direct `.workspace` children and cached
-   `.spa-view` wrappers inside `@layer views`.
-   ========================================================================== */
-
 @layer views {
-  /* Scrollable full-page device views (Files & data, Snapshots, Controls,
-     Performance, Bugs): never clip lower panels or trap them behind overflow:hidden. */
   :is(.workspace, .spa-view) > .vd-files,
   :is(.workspace, .spa-view) > .vd-snapshots,
   :is(.workspace, .spa-view) > .vd-page-scroll {
@@ -59,10 +51,6 @@
     min-height: 220px;
   }
 
-  .vd-files > .vd-panel > .vw-scroll {
-    max-height: 44vh;
-  }
-
   .vd-snapshots > .vd-panel > .vw-scroll {
     max-height: 44vh;
   }
@@ -78,7 +66,6 @@
 
   .vw-grid.vd-scroll {
     overflow: auto;
-    overscroll-behavior: contain;
     scrollbar-gutter: stable;
     align-items: stretch;
   }
@@ -92,13 +79,11 @@
     min-height: 0;
   }
 
-  /* Panel with Pinned Heading */
   .panel.vd-panel {
     display: flex;
     flex-direction: column;
     min-height: 0;
     overflow: auto;
-    overscroll-behavior: contain;
   }
 
   .panel.vd-panel > .panel-heading {
@@ -114,7 +99,6 @@
     min-height: 0;
     max-height: none;
     overflow: auto;
-    overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
 
@@ -135,7 +119,6 @@
     max-height: 320px;
   }
 
-  /* Files & Data: native flat file-path bar (no pill bubbles). */
   .vd-crumbs {
     display: flex;
     align-items: center;
@@ -161,8 +144,10 @@
   }
 
   .vd-path-input {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
+    padding-left: 8px;
+    font-size: 12px;
   }
 
   .vd-crumb-edit {
@@ -279,7 +264,6 @@
     }
   }
 
-  /* Network & Proxy */
   .vd-network .vw-note {
     overflow-wrap: anywhere;
     min-width: 0;
@@ -408,13 +392,11 @@
     flex: 0 0 auto;
   }
 
-  /* ============================================================ Shared utilities */
   .vw-tabular {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
   }
 
-  /* Label with a value on the same line, no colon. */
   .vw-label-pair {
     display: inline-flex;
     align-items: baseline;
@@ -444,7 +426,6 @@
     min-width: 0;
   }
 
-  /* Icon inside a recessed input well. */
   .vw-input-icon {
     position: relative;
     display: flex;
@@ -488,7 +469,6 @@
     padding-left: 9px;
   }
 
-  /* Inline counts in a panel header. */
   .vw-inline-counts {
     display: inline-flex;
     align-items: center;
@@ -519,7 +499,6 @@
     color: var(--danger);
   }
 
-  /* Clean typographic status text (no decorative AI dots). */
   .vw-status {
     display: inline-flex;
     align-items: center;
@@ -583,7 +562,6 @@
     flex: none;
   }
 
-  /* Loading skeleton sized to the real row rhythm. */
   .vw-skel {
     display: grid;
     gap: 2px;
@@ -648,7 +626,6 @@
     gap: 4px;
   }
 
-  /* Bounded command output so long adb responses never push the page. */
   .vw-out.capped,
   .vd-files .vw-out,
   .vd-network .vw-out,
@@ -656,10 +633,8 @@
   .vw-perf .vw-out {
     max-height: 220px;
     overflow: auto;
-    overscroll-behavior: contain;
   }
 
-  /* ---------------------------------------------------------- Performance */
   .vw-kpis {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -842,7 +817,6 @@
     white-space: nowrap;
   }
 
-  /* ---------------------------------------------------------- Files storage bar */
   .vd-storage {
     display: flex;
     align-items: center;
@@ -901,7 +875,6 @@
     max-width: 0;
   }
 
-  /* HTTP status and method colours */
   .vw-http {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
@@ -934,7 +907,6 @@
   .vw-method.patch { color: var(--warn); border-color: var(--warn-border); }
   .vw-method.delete { color: var(--danger); border-color: var(--danger-border); }
 
-  /* Request table: host + path, scheme and status as text, not pills. */
   .vd-network .nice-table {
     table-layout: auto;
   }
@@ -1036,8 +1008,6 @@
     max-width: 320px;
   }
 
-  /* Controls: clean 2-column grid inside a full-page scroll container so panels
-     and command output never overlap or get crushed. */
   .vd-controls-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1110,7 +1080,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* ---------------------------------------------------------- Accessibility */
   .a11y-finding {
     align-items: flex-start;
     flex-wrap: nowrap;
@@ -1199,7 +1168,6 @@
     transform: rotate(90deg);
   }
 
-  /* Bugs: member and timeline rows. */
   .vw-member-row,
   .vw-timeline-row {
     flex-wrap: nowrap;
@@ -1237,7 +1205,6 @@
     opacity: 1 !important;
   }
 
-  /* ---------------------------------------------------------- Android Auto */
   .aa-checks {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

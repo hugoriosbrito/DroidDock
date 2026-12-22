@@ -1,8 +1,3 @@
-/* The DroidDock frame: titlebar (brand, always-available device-picker pill,
-   standard window controls), sidebar (grouped navigation with a sliding active
-   indicator, a pinned status card and a quick theme control), per-page view
-   header, 3-slot hover-pausable toast stack, and the Ctrl+K command palette. */
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -19,11 +14,9 @@ import { useLogcatCount } from '../lib/logcatStore';
 import type { Avd, Device, DeviceInfo, DeviceTab, McpStatus, Notice, Page, ProxyStatus, ToastItem, Workspace } from '../lib/types';
 import { useLocale, useT } from '../lib/i18n';
 
-/** Lucide icons are plain components; typing them here keeps the nav tables honest. */
 export type IconType = ComponentType<{ size?: number | string; className?: string }>;
 export type NavItem<T extends string> = { id: T; label: string; icon: IconType };
 
-/** WORKSPACE group: every app-level section, in the order they are rendered. */
 const WORKSPACE_ALL: NavItem<Workspace>[] = [
   { id: 'devices', label: 'Devices', icon: Smartphone },
   { id: 'catalog', label: 'Catalog', icon: Layers },
@@ -35,10 +28,8 @@ const WORKSPACE_ALL: NavItem<Workspace>[] = [
 
 export const WORKSPACE_ITEMS: NavItem<Workspace>[] = WORKSPACE_ALL.slice(0, 3);
 
-/** SESSION group: tools that read or drive a running device. */
 export const SESSION_ITEMS: NavItem<Workspace>[] = WORKSPACE_ALL.slice(3);
 
-/** Second sidebar group: the per-device pages, Design and Android Auto included. */
 export const DEVICE_ITEMS: NavItem<Page>[] = [
   { id: 'files', label: 'Files & data', icon: FolderOpen },
   { id: 'network', label: 'Network', icon: Network },
@@ -62,10 +53,6 @@ function formatCount(value: number): string {
   return `${(value / 1000).toFixed(1).replace(/\.0$/, '')}k`;
 }
 
-const IS_MAC =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
-
-/** Leaf subscriber so high-frequency logcat arrivals never re-render `Shell`. */
 function LogcatNavBadge(props: { fallback?: number }) {
   const storeCount = useLogcatCount();
   const count = storeCount > 0 ? storeCount : (props.fallback ?? 0);
@@ -82,6 +69,7 @@ export type ShellStatus = {
   recording: boolean;
   mirroring: boolean;
   deviceCount: number;
+  keepRunning: boolean;
 };
 
 export type PaletteCommand = {
@@ -92,8 +80,6 @@ export type PaletteCommand = {
   icon?: IconType;
   run: () => void;
 };
-
-/* --------------------------------------------------------------- palette */
 
 function CommandPalette(props: { open: boolean; commands: PaletteCommand[]; onClose: () => void }) {
   const t = useT();
@@ -205,8 +191,6 @@ function CommandPalette(props: { open: boolean; commands: PaletteCommand[]; onCl
   );
 }
 
-/* ----------------------------------------------------------- toast stack */
-
 function ToastCard(props: { item: ToastItem; onDismiss: (id: number) => void }) {
   const t = useT();
   const [hovered, setHovered] = useState(false);
@@ -237,8 +221,6 @@ function ToastCard(props: { item: ToastItem; onDismiss: (id: number) => void }) 
     </div>
   );
 }
-
-/* ----------------------------------------------------------- device bits */
 
 function DevicePicker(props: {
   serial: string;
@@ -492,11 +474,8 @@ function DevicePicker(props: {
   );
 }
 
-/* ------------------------------------------------------------- theme toggle */
-
 const THEME_CYCLE: ThemeMode[] = ['dark', 'light', 'system'];
 
-/** Sidebar quick theme control: cycles dark, light and system in place. */
 function ThemeToggle() {
   const t = useT();
   const [mode, setMode] = useState<ThemeMode>(getThemeMode);
@@ -506,7 +485,7 @@ function ThemeToggle() {
     <button
       type="button"
       aria-label={t('Theme {mode}', { mode: label })}
-      data-tip={t('Theme: {mode}', { mode: label })}
+      data-tip={t('Theme {mode}', { mode: label })}
       onClick={() => {
         const next = THEME_CYCLE[(THEME_CYCLE.indexOf(mode) + 1) % THEME_CYCLE.length] ?? 'dark';
         setThemeMode(next);
@@ -517,8 +496,6 @@ function ThemeToggle() {
     </button>
   );
 }
-
-/* ------------------------------------------------------------------ shell */
 
 export type ShellProps = {
   page: Page;
@@ -534,6 +511,7 @@ export type ShellProps = {
   onClearNotice: () => void;
   toasts?: ToastItem[];
   onDismissToast?: (id: number) => void;
+  tray?: ReactNode;
   status: ShellStatus;
   commands: PaletteCommand[];
   children: ReactNode;
@@ -571,7 +549,6 @@ export function Shell(props: ShellProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [paletteOpen]);
 
-  /* Smooth vertical sliding `.nav-active-pill` + `2px` emerald indicator bar. */
   useLayoutEffect(() => {
     const wrap = navWrapRef.current;
     const pill = activePillRef.current;
@@ -725,7 +702,7 @@ export function Shell(props: ShellProps) {
               type="button"
               className="close"
               aria-label={t('Close')}
-              data-tip={t('Close')}
+              data-tip={props.status.keepRunning ? t('Close to the system tray') : t('Close')}
               onClick={() => props.onWindow('close')}
             >
               <X size={14} />
@@ -842,7 +819,7 @@ export function Shell(props: ShellProps) {
       </aside>
 
       <div className="shell-body">
-        {activeToasts.length > 0 ? (
+        {activeToasts.length > 0 || props.tray ? (
           <div className="toast-stack">
             {activeToasts.map((item) => (
               <ToastCard
@@ -854,6 +831,7 @@ export function Shell(props: ShellProps) {
                 }}
               />
             ))}
+            {props.tray}
           </div>
         ) : null}
 
@@ -863,27 +841,6 @@ export function Shell(props: ShellProps) {
             <p>{viewSubtitle}</p>
           </div>
           <div className="view-head-actions">
-            <button
-              type="button"
-              className="cmdk-btn"
-              data-tip={t('Command palette (Ctrl+K)')}
-              onClick={() => setPaletteOpen(true)}
-            >
-              {t('Commands')}
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                {IS_MAC ? (
-                  <>
-                    <kbd>⌘</kbd>
-                    <kbd>K</kbd>
-                  </>
-                ) : (
-                  <>
-                    <kbd>Ctrl</kbd>
-                    <kbd>K</kbd>
-                  </>
-                )}
-              </span>
-            </button>
             <button
               type="button"
               className="icon-btn"

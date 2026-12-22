@@ -1,9 +1,3 @@
-/* Accessibility auditor tab. Reads the real uiautomator hierarchy plus a device
-   screenshot, runs the pure detectors from lib/a11y and maps every finding back
-   onto the screen in both directions. Every number shown comes from a reading
-   taken at that moment; when a reading is impossible the tab says so instead of
-   showing a fabricated report. */
-
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import {
@@ -11,7 +5,7 @@ import {
   ShieldCheck, X
 } from 'lucide-react';
 import { Empty, Kv, Panel, Pill, StatefulButton, Toolbar, text } from '../components/kit';
-import { captureLiveMirrorDataUrl } from '../components/stage';
+import { captureLiveMirrorDataUrl } from '../lib/mirrorSurface';
 import { api } from '../lib/api';
 import { CHECK_COUNT, DETECTOR_COUNT, DETECTORS, hitTest, parseA11yXml, runAudit, summarize } from '../lib/a11y';
 import { t, useT } from '../lib/i18n';
@@ -63,7 +57,6 @@ function createHoverStore(): HoverStore {
   };
 }
 
-/** Isolated stage highlight overlay: subscribes to HoverStore so row hover never re-renders the finding cards! */
 function A11yStageOverlay(props: {
   hoverStore: HoverStore;
   findingsById: Map<string, A11yFinding>;
@@ -155,7 +148,6 @@ const FindingRow = memo(function FindingRow(props: {
   );
 });
 
-/** Decodes a PNG data URL into the structural ImageData the libs consume. */
 async function decodeImage(dataUrl: string): Promise<{ image: ImageDataLike; width: number; height: number; url: string }> {
   const element = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -200,7 +192,6 @@ export function AccessibilityView(props: AccessibilityProps) {
   const mirroringRef = useRef(mirroring);
   mirroringRef.current = mirroring;
 
-  /* A new device invalidates every reading taken from the previous one. */
   useEffect(() => {
     setNodes([]);
     setCapture(null);
@@ -230,7 +221,6 @@ export function AccessibilityView(props: AccessibilityProps) {
         density = display.density;
         screen = `${display.width}×${display.height} @${display.density} dpi`;
       } catch {
-        /* keep the capture-derived screen string */
       }
       const next = runAudit(parsed, {
         nodes: parsed,
@@ -248,11 +238,11 @@ export function AccessibilityView(props: AccessibilityProps) {
       setActiveId('');
       hoverStore.set('');
       setHitNode(null);
-      onAction(t('Run Audit (Accessibility): {findings} findings in {nodes} nodes', { findings: next.findings.length, nodes: parsed.length }));
+      onAction(t('Accessibility audit found {findings} findings in {nodes} nodes', { findings: next.findings.length, nodes: parsed.length }));
       notify('info', t('Audit done, {findings} findings in {nodes} nodes', { findings: next.findings.length, nodes: parsed.length }));
     } catch (issue) {
       setError(describe(issue));
-      notify('error', `Accessibility: ${describe(issue)}`);
+      notify('error', t('Accessibility audit failed. {error}', { error: describe(issue) }));
     } finally {
       setBusy('');
     }
@@ -268,7 +258,7 @@ export function AccessibilityView(props: AccessibilityProps) {
       notify('info', t('Report saved to {path}', { path }));
     } catch (issue) {
       setError(describe(issue));
-      notify('error', `Accessibility export: ${describe(issue)}`);
+      notify('error', t('Could not export the accessibility report. {error}', { error: describe(issue) }));
     } finally {
       setBusy('');
     }
@@ -289,7 +279,7 @@ export function AccessibilityView(props: AccessibilityProps) {
         notify('info', t('Tap sent at {x}×{y}.', { x: box.cx, y: box.cy }));
       } catch (issue) {
         setError(describe(issue));
-        notify('error', `a11y tap: ${describe(issue)}`);
+        notify('error', t('Could not send the tap. {error}', { error: describe(issue) }));
       } finally {
         setBusy('');
       }
@@ -304,7 +294,6 @@ export function AccessibilityView(props: AccessibilityProps) {
     [tap]
   );
 
-  /** Click on the screenshot: natural pixels come from the rendered ratio. */
   const pickAt = (event: ReactMouseEvent<HTMLImageElement>) => {
     const element = imageRef.current;
     if (!element || !capture) return;

@@ -1,6 +1,3 @@
-/* Workspace sections: Apps, Logcat, and Intents. Every number rendered here
-   comes from a real adb / sdkmanager / emulator call - when a value cannot be
-   read the view says so instead of inventing one. */
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
@@ -20,8 +17,6 @@ import '../styles/workspace.css';
 import { dialNumber, incomingCall, isEmulatorSerial, placeCall, sendSms } from '../lib/devstate';
 import { localeTag, t, useT } from '../lib/i18n';
 import type { PkgDetail, PkgInfo, ViewProps } from '../lib/types';
-
-/* ----------------------------------------------------- shared package cache */
 
 const pkgCache = new Map<string, PkgInfo[]>();
 const pkgInFlight = new Map<string, Promise<PkgInfo[]>>();
@@ -62,8 +57,6 @@ export async function fetchPackagesCached(serial: string, force = false): Promis
   pkgInFlight.set(serial, req);
   return req;
 }
-
-/* ------------------------------------------------------------------ apps */
 
 export type AppsProps = ViewProps & { onAction: (text: string) => void };
 
@@ -115,7 +108,7 @@ export function AppsView(props: AppsProps) {
         );
       } catch (error) {
         if (serialRef.current === serial) {
-          props.notify('error', t('Failed to list packages: {error}', { error: String(error) }));
+          props.notify('error', t('Could not list packages. {error}', { error: String(error) }));
         }
       } finally {
         if (serialRef.current === serial) setLoading(false);
@@ -389,8 +382,6 @@ export function AppsView(props: AppsProps) {
   );
 }
 
-/* ---------------------------------------------------------------- logcat */
-
 const LOGCAT_PRESETS: { name: string; level: string; query: string; hint: string }[] = [
   { name: 'All', level: 'V', query: '', hint: 'no filter' },
   { name: 'Errors & crashes', level: 'E', query: '', hint: 'E and F' },
@@ -451,7 +442,6 @@ export function LogcatView(props: LogcatProps) {
     };
   }, [serial]);
 
-  /* "Select package" follows the process id, pausing when Logcat tab is hidden. */
   useEffect(() => {
     setPid('');
     if (!serial || !pinned || !follow || !isActive) return;
@@ -508,7 +498,7 @@ export function LogcatView(props: LogcatProps) {
       const path = await api.exportLogcat(filtered.map((line) => line.raw), name);
       setExported(path);
       props.onAction(t('Export logcat ({n} lines)', { n: filtered.length }));
-      props.notify('info', t('Logcat exported: {path}', { path }));
+      props.notify('info', t('Logcat exported to {path}', { path }));
     } catch (error) {
       props.notify('error', t('Export failed, {error}', { error: String(error) }));
     } finally {
@@ -632,8 +622,6 @@ export function LogcatView(props: LogcatProps) {
   );
 }
 
-/* --------------------------------------------------------------- intents */
-
 type IntentExtra = { key: string; value: string; type: string };
 
 type IntentPreset = {
@@ -673,7 +661,7 @@ export const INTENT_PRESETS: IntentPreset[] = [
     hint: 'am start -a SENDTO + sms_body',
     action: 'android.intent.action.SENDTO',
     data: 'smsto:+15551234567',
-    extras: [{ key: 'sms_body', value: 'DroidDock: SMS test', type: 'string' }]
+    extras: [{ key: 'sms_body', value: 'DroidDock SMS test', type: 'string' }]
   },
   { id: 'call', label: 'Incoming call', desc: 'Simulates an incoming call.', icon: <Bell size={15} />, hint: 'emulator telecom (gsm call), not am start', action: '', special: 'call' },
   { id: 'mail', label: 'Send e-mail', desc: 'Composes an e-mail in the default app.', icon: <Mail size={15} />, hint: 'am start -a SENDTO mailto:', action: 'android.intent.action.SENDTO', data: 'mailto:dev@example.com' },
@@ -696,7 +684,7 @@ export function IntentsView(props: IntentsProps) {
   const [extras, setExtras] = useState<IntentExtra[]>([]);
   const [flags, setFlags] = useState<string[]>([]);
   const [number, setNumber] = useState('+15551234567');
-  const [message, setMessage] = useState(() => t('DroidDock: SMS test'));
+  const [message, setMessage] = useState(() => t('DroidDock SMS test'));
   const [filter, setFilter] = useState('');
   const [lastPreset, setLastPreset] = useState('view');
   const [history, setHistory] = useState<{ at: string; label: string; action: string }[]>([]);
@@ -713,7 +701,7 @@ export function IntentsView(props: IntentsProps) {
     let alive = true;
     void api.deviceKind(props.serial).then((kind) => {
       if (alive) setIsEmu(kind.isEmulator);
-    }).catch(() => { /* keep prefix */ });
+    }).catch(() => { });
     return () => {
       alive = false;
     };
@@ -814,7 +802,6 @@ export function IntentsView(props: IntentsProps) {
   const toggleFlag = (value: string) =>
     setFlags((prev) => (prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value]));
 
-  /* Keep the cards from clipping their last row inside a height-capped panel. */
   const visiblePresets = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     if (!needle) return INTENT_PRESETS;

@@ -1,8 +1,3 @@
-/* DroidDock Flagship Kit Primitives: 4-Layer `.t-surface` Machined Controls,
-   Recessed Wells, Sculpted Keycaps, Double-Bounce Switches, Spring Segmented
-   Controls, Cursor-Tracked Duotone Spotlights, Native `<dialog>` Top-Layer
-   Craft, CAD Selection Frames, Bento Telemetry Cards, and Double-Bezel Mats. */
-
 @keyframes dd-switch-on {
   0% { translate: 0 0; }
   58% { translate: 17.2px 0; }
@@ -36,9 +31,7 @@
 }
 
 @layer components {
-  /* ========================================================= 4-Layer Machined Buttons */
   .emu-btn,
-  .cmdk-btn,
   .emu-select,
   .vw-disclosure,
   .icon-btn,
@@ -131,23 +124,6 @@
     flex: none;
   }
 
-  .cmdk-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-block-size: 28px;
-    height: 28px;
-    padding-inline: 10px;
-    white-space: nowrap;
-  }
-
-  .cmdk-btn svg {
-    width: 13px;
-    height: 13px;
-    flex: none;
-  }
-
-  /* Titlebar device trigger: flat, borderless, zero gray background fill. */
   .device-pill {
     display: inline-flex;
     align-items: center;
@@ -179,7 +155,6 @@
     color: var(--fg);
   }
 
-  /* Primary CTA: Clean, crisp solid accent — zero neon glow, zero muddy rings */
   .emu-btn.primary {
     background: var(--accent);
     border-color: transparent;
@@ -188,7 +163,6 @@
     font-weight: 600;
   }
 
-  /* Duotone Variant: Clean surface with subtle duotone border */
   .emu-btn.duotone {
     border: 1px solid transparent;
     background:
@@ -199,7 +173,6 @@
     font-weight: 500;
   }
 
-  /* Ghost Variant: Transparent at rest, calm neutral tint on hover */
   .emu-btn.ghost,
   .icon-btn.ghost {
     background: transparent;
@@ -208,7 +181,6 @@
     color: var(--fg-2);
   }
 
-  /* Danger & Recording Variants */
   .emu-btn.danger,
   .icon-btn.danger {
     color: var(--danger);
@@ -237,10 +209,8 @@
     border-color: var(--accent-border);
   }
 
-  /* Hover States (strictly pointer-capable + `:not(:disabled)`) */
   @media (hover: hover) {
     .emu-btn:hover:not(:disabled),
-    .cmdk-btn:hover:not(:disabled),
     .emu-select:hover:not(:disabled),
     .vw-disclosure:hover:not(:disabled),
     .icon-btn:hover:not(:disabled) {
@@ -279,10 +249,8 @@
     }
   }
 
-  /* Tactile Pressed & Toggled (`[aria-pressed="true"]`) Subtle Inner Shadows */
   .emu-btn:active:not(:disabled),
   .emu-btn[aria-pressed="true"]:not(.primary),
-  .cmdk-btn:active:not(:disabled),
   .emu-select[aria-expanded="true"],
   .icon-btn:active:not(:disabled),
   .icon-btn[aria-pressed="true"] {
@@ -310,10 +278,7 @@
     color: var(--accent-fg);
   }
 
-  /* Scale stays on the button classes only: the .t-surface sheet shares the
-     base rule but must never shrink. */
   .emu-btn:active:not(:disabled),
-  .cmdk-btn:active:not(:disabled),
   .device-pill:active:not(:disabled),
   .emu-select:active:not(:disabled),
   .vw-disclosure:active:not(:disabled),
@@ -323,7 +288,6 @@
     transition-timing-function: var(--ease-smooth-out);
   }
 
-  /* Search field: magnifier inside the border, clear action on the right. */
   .dd-search {
     display: inline-flex;
     align-items: center;
@@ -374,8 +338,6 @@
     outline: none;
   }
 
-  /* The wrapper owns the only border and focus ring. Two classes keep this above
-     the bare element recessed-well rule; :focus states beat input:focus-visible. */
   .dd-search > input,
   .dd-search > input:focus,
   .dd-search > input:focus-visible {
@@ -386,8 +348,6 @@
     outline: none;
   }
 
-  /* Same for the command palette and catalog search: their wrapper draws the
-     field, so the input inside draws nothing at any state. */
   .dd-search > input,
   .palette-input input,
   .palette-input input:focus,
@@ -432,7 +392,6 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .emu-btn:active:not(:disabled),
-    .cmdk-btn:active:not(:disabled),
     .device-pill:active:not(:disabled),
     .icon-btn:active:not(:disabled) {
       transform: scale(0.98) translateY(0.5px);
@@ -441,7 +400,6 @@
 
   @media (forced-colors: active) {
     .emu-btn,
-    .cmdk-btn,
     .device-pill,
     .emu-select,
     .vw-disclosure,
@@ -456,7 +414,6 @@
     }
   }
 
-  /* ========================================================= Recessed Wells (Inputs) */
   input:not([type]),
   input[type="text"],
   input[type="number"],
@@ -500,8 +457,6 @@
     outline-offset: 0;
   }
 
-  /* Wrapper-owned search/palette inputs: placed AFTER the recessed-well rules
-     so the outer container draws the single border and focus ring in all themes. */
   .dd-search > input,
   .dd-search > input:focus,
   .dd-search > input:focus-visible,
@@ -528,7 +483,6 @@
     border-color: var(--danger-border);
   }
 
-  /* ========================================================= Physical Sculpted <kbd> */
   kbd {
     display: inline-flex;
     align-items: center;
@@ -555,7 +509,6 @@
     margin-inline-start: 2px;
   }
 
-  /* ========================================================= Double-Bounce Switch */
   .switch {
     width: 34px;
     height: 18px;
@@ -606,7 +559,6 @@
     }
   }
 
-  /* ========================================================= SegmentedControl (.dd-seg) */
   .dd-seg {
     position: relative;
     display: inline-flex;
@@ -694,7 +646,6 @@
     }
   }
 
-  /* ========================================================= Cursor-Tracked Spotlight Card */
   .dd-spotlight-card {
     --spot-opacity: 0;
     border-radius: var(--radius-lg);
@@ -735,7 +686,6 @@
       ) border-box;
   }
 
-  /* ========================================================= Stateful, Confirm, Scrub & Copy */
   .dd-stateful-glyph.done {
     color: var(--accent-fg);
   }
@@ -820,7 +770,6 @@
     font-size: var(--text-xs);
   }
 
-  /* Copy Button: Stacked Icon Swap + Opacity-Toggled Live Region Bubble */
   .dd-copy-wrap {
     position: relative;
     display: inline-flex;
@@ -858,8 +807,6 @@
     transform: scale(1);
   }
 
-  /* Shown/hidden strictly via `opacity` (never `display:none`/`visibility:hidden`)
-     so assistive technologies announce the status update reliably. */
   .dd-copy-status {
     position: absolute;
     inset-block-end: calc(100% + 5px);
@@ -882,7 +829,6 @@
     opacity: 1;
   }
 
-  /* ========================================================= Native <dialog> & Top-Layer Popups */
   .dlg-native {
     margin: auto;
     padding: 0;
@@ -914,8 +860,6 @@
     overscroll-behavior: contain;
   }
 
-  /* When `<ModalSurface>` wraps a child that already owns `.palette` / `.avdw` / `.dlg`
-     frame chrome, avoid double borders/shadows on the outer `<dialog>`. */
   .dlg-native:not(.palette):not(.avdw):not(.dlg):has(> .palette, > .avdw, > .dlg) {
     background: transparent;
     border: 0;
@@ -972,7 +916,6 @@
     }
   }
 
-  /* Singleton Tooltip (`TipHost`): GPU translate3d + warm toolbar glide */
   .tip {
     position: fixed;
     inset: auto;
@@ -1001,7 +944,6 @@
     }
   }
 
-  /* Custom Select Popup (`.emu-select-pop`) */
   .emu-select {
     display: flex;
     align-items: center;
@@ -1114,7 +1056,6 @@
     box-shadow: inset 0 0 0 1px var(--accent-border);
   }
 
-  /* ========================================================= Bento Grid, Double-Bezel & CAD Pins */
   .bento-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1195,7 +1136,6 @@
     color: var(--accent-2);
   }
 
-  /* Double-Bezel Architectural Inset Frame (Empty states & Reference Dropzones) */
   .dd-inset-frame {
     margin: 5px;
     border-radius: var(--radius-lg);
@@ -1207,7 +1147,6 @@
       0 0 0 5px var(--border-card);
   }
 
-  /* Precision CAD Selection Frame + 4 Glowing Corner Anchor Pins */
   .cad-selection-frame {
     position: absolute;
     pointer-events: none;

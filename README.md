@@ -9,7 +9,7 @@
   pair over Wi-Fi, inspect HTTPS traffic, audit accessibility, and connect AI agents over MCP.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-brightgreen" alt="Version: 0.2.0" />
+    <img src="https://img.shields.io/badge/version-0.3.0-brightgreen" alt="Version 0.3.0" />
     <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later" />
     <img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB" alt="Built with Tauri 2" />
     <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows" />
@@ -45,7 +45,11 @@ driving the screen from your AI coding agent in seconds.
 - 📱 **60 FPS hardware-accelerated mirroring**: streams `scrcpy-server` v4.1 H.264 directly into an OffscreenCanvas WebCodecs/WebGL2 stage with `<1 ms` touch, scroll, keyboard, and clipboard input
 - 🔄 **Portrait, landscape & Capture Window**: the stage automatically adapts when you rotate your phone, plus a clean borderless pop-out Capture Window built for OBS and demos
 - 📶 **Zero-cable Wi-Fi QR pairing**: pair Android 11+ devices by scanning a QR code or entering a pairing code, with built-in LAN routing that bypasses VPN / Tailscale subnet hijacks
-- 🤖 **Built-in MCP server & 1-click agent setup**: exposes 100+ local device tools over HTTP JSON-RPC (`127.0.0.1:8765/mcp`) and automatically detects & connects local AI agents (Claude Code, Claude Desktop, Cursor, Codex, Windsurf, Gemini CLI, VS Code, OpenCode) along with the DroidDock skill
+- 🔁 **Automatic reconnection** when the cable or Wi-Fi drops, with paired phones saved in the app and the mirror resuming on its own
+- 👥 **Several phones side by side** in Live, up to four, added from the top button
+- 📋 **Screenshots and recordings ready to paste** with Ctrl+C, plus a button that opens their folder
+- 🛎️ **Keeps running in the tray** when the window closes, so phones stay connected
+- 🤖 **Built-in MCP server & 1-click agent setup**: exposes 100+ local device tools over HTTP JSON-RPC (`127.0.0.1:41735/mcp`) and automatically detects & connects local AI agents (Claude Code, Claude Desktop, Cursor, Codex, Windsurf, Gemini CLI, VS Code, OpenCode) along with the DroidDock skill
 - 🖥️ **AVD & SDK manager**: create, launch, monitor boot progress, stop, snapshot, and delete Android emulators—plus browse and install SDK system images without opening Android Studio
 - 🌐 **MITM HTTPS network inspector**: capture live HTTP/HTTPS requests with local CA generation, one-click device CA install, throttling profiles, HAR export, and copy-as-cURL
 - 📁 **Files & data explorer**: navigate device storage with a native path bar, push/pull files, create folders, and monitor free space
@@ -76,7 +80,7 @@ driving the screen from your AI coding agent in seconds.
 
 ## 🧭 Status
 
-DroidDock **0.2.0** is available on Windows as a standalone NSIS installer
+DroidDock **0.3.0** is available on Windows as a standalone NSIS installer
 (`.exe`) with `adb` and `scrcpy` v4.1 bundled out of the box—no manual PATH
 setup required. Grab the latest installer from
 [GitHub Releases](https://github.com/hugoriosbrito/DroidDock/releases/latest).

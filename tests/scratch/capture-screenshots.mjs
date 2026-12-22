@@ -1,8 +1,3 @@
-/* Headless screenshot capture & runtime verification for DroidDock Flagship UI.
-   Injects full Tauri v2 __TAURI_INTERNALS__ mock (matching ui/src/lib/types.ts 1:1)
-   plus a local RFC-6455 WebSocket 0x02 RGBA stream so PhoneStage + mirrorDecoder.worker.ts
-   render a live 60 FPS Android 15 frame onto OffscreenCanvas. */
-
 import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import http from 'node:http';
@@ -17,12 +12,11 @@ mkdirSync(OUT_DIR, { recursive: true });
 const WIDTH = 1440;
 const HEIGHT = 900;
 
-/** Build a crisp 270x600 RGBA Android 15 home screen frame wrapped in DroidDock's 0x02 binary header. */
 function buildMockRgbaFrame(w = 270, h = 600, tick = 0) {
   const headerLen = 6;
   const buf = Buffer.allocUnsafe(headerLen + w * h * 4);
-  buf[0] = 0x02; // FRAME_TYPE_RGBA
-  buf[1] = 0x01; // pixelFormat = RGBA (4 bytes/px)
+  buf[0] = 0x02;
+  buf[1] = 0x01;
   buf.writeUInt16LE(w, 2);
   buf.writeUInt16LE(h, 4);
 
@@ -32,28 +26,24 @@ function buildMockRgbaFrame(w = 270, h = 600, tick = 0) {
       const nx = x / w;
       const off = headerLen + (y * w + x) * 4;
 
-      // Deep Obsidian-to-Emerald/Cyan Material You atmospheric wallpaper
       const glow1 = Math.exp(-((nx - 0.32) ** 2 + (ny - 0.28) ** 2) * 7.5);
       const glow2 = Math.exp(-((nx - 0.72) ** 2 + (ny - 0.62) ** 2) * 6.5);
       let r = Math.round(11 + glow1 * 16 + glow2 * 14);
       let g = Math.round(16 + glow1 * 115 + glow2 * 92);
       let b = Math.round(26 + glow1 * 88 + glow2 * 138);
 
-      // Status bar subtle tint (top 26px)
       if (y < 26) {
         r = Math.round(r * 0.7);
         g = Math.round(g * 0.7);
         b = Math.round(b * 0.75);
       }
 
-      // Clock / status bar pills (y: 10..15)
       if (y >= 10 && y <= 15) {
         if ((x >= 22 && x <= 52) || (x >= w - 58 && x <= w - 42) || (x >= w - 36 && x <= w - 18)) {
           r = 228; g = 236; b = 244;
         }
       }
 
-      // Hero Widget card (x: 22..w-22, y: 58..156)
       if (x >= 22 && x <= w - 22 && y >= 58 && y <= 156) {
         const border = x === 22 || x === w - 22 || y === 58 || y === 156;
         if (border) {
@@ -62,7 +52,6 @@ function buildMockRgbaFrame(w = 270, h = 600, tick = 0) {
           r = Math.round(r * 0.45 + 16);
           g = Math.round(g * 0.45 + 28);
           b = Math.round(b * 0.45 + 36);
-          // Inner accent bar + text lines
           if (x >= 38 && x <= 118 && y >= 78 && y <= 88) {
             r = 52; g = 211; b = 153;
           } else if (x >= 38 && x <= 185 && y >= 102 && y <= 109) {
@@ -73,7 +62,6 @@ function buildMockRgbaFrame(w = 270, h = 600, tick = 0) {
         }
       }
 
-      // 4x2 App icons grid
       for (let row = 0; row < 2; row++) {
         for (let col = 0; col < 4; col++) {
           const cx = 45 + col * 60;
@@ -91,7 +79,6 @@ function buildMockRgbaFrame(w = 270, h = 600, tick = 0) {
         }
       }
 
-      // Search pill near dock (y: 492..522, x: 24..w-24)
       if (x >= 24 && x <= w - 24 && y >= 492 && y <= 522) {
         r = 24; g = 32; b = 44;
         if (y === 492 || y === 522) { r = 46; g = 60; b = 78; }
@@ -99,12 +86,10 @@ function buildMockRgbaFrame(w = 270, h = 600, tick = 0) {
         if (x >= 62 && x <= 168 && y >= 505 && y <= 510) { r = 160; g = 174; b = 190; }
       }
 
-      // Bottom gesture bar (y: h-14..h-10, x: w/2-36..w/2+36)
       if (y >= h - 14 && y <= h - 10 && x >= Math.floor(w / 2) - 36 && x <= Math.floor(w / 2) + 36) {
         r = 230; g = 236; b = 242;
       }
 
-      // Subtle animated scan pulse so consecutive frames advance cleanly
       if (Math.abs(y - ((tick * 12) % h)) < 1) {
         g = Math.min(255, g + 4);
       }
@@ -176,7 +161,6 @@ async function startMockMirrorWsServer() {
         socket.write(count % 2 === 0 ? frame0 : frame1);
         count++;
       } catch {
-        // ignore closed socket
       }
     };
     sendFrame();
@@ -394,9 +378,9 @@ function makeTauriMockScript(wsPort) {
         case 'mcp_status':
           return {
             running: true,
-            port: 8765,
+            port: 41735,
             tools: 42,
-            endpoint: 'http://127.0.0.1:8765/mcp',
+            endpoint: 'http://127.0.0.1:41735/mcp',
             requests: 18,
             uptimeSeconds: 1420
           };
@@ -595,7 +579,6 @@ async function captureScreenshots() {
   }
 
   try {
-    // 1. Devices view (Dark) — hover first running device card slightly for spotlight glow
     await withPage('ui_devices_dark', 'dark', async (page) => {
       const firstRow = await page.$('.dv-row, .spotlight-surface');
       if (firstRow) {
@@ -605,11 +588,9 @@ async function captureScreenshots() {
       await page.waitForTimeout(400);
     });
 
-    // 2. Live Studio view (Dark) — navigate to Live & start 60 FPS canvas mirror stream
     await withPage('ui_live_studio', 'dark', async (page) => {
       await page.click('[data-nav-id="live"]');
       await page.waitForTimeout(500);
-      // Click "Start mirror" inside PhoneStage or toolbar so real 60 FPS OffscreenCanvas renders!
       const startBtn = await page.$('.mirror-empty-action button, button:has-text("Start mirror")');
       if (startBtn) {
         await startBtn.click();
@@ -617,13 +598,10 @@ async function captureScreenshots() {
       }
     });
 
-    // 3. Performance Bento view (Dark) — navigate to Performance, collect 7 samples for rich Cyan sparklines, and verify Design navigation too
     await withPage('ui_performance_bento', 'dark', async (page) => {
-      // Quick check on Design view first to ensure 0 runtime errors there too
       await page.click('[data-nav-id="design"]');
       await page.waitForTimeout(500);
 
-      // Navigate to Performance view
       await page.click('[data-nav-id="performance"]');
       await page.waitForTimeout(400);
       for (let i = 0; i < 6; i++) {
@@ -636,7 +614,6 @@ async function captureScreenshots() {
       await page.waitForTimeout(350);
     });
 
-    // 4. Light Mode validation (Devices view with droiddock-theme = 'light')
     await withPage('ui_light_mode', 'light', async (page) => {
       await page.waitForTimeout(500);
     });

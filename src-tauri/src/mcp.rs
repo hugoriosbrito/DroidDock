@@ -1,18 +1,5 @@
-//! Local MCP (Model Context Protocol) server.
-//!
-//! Speaks JSON-RPC 2.0 over loopback HTTP so an external agent can drive the
-//! same device commands the UI uses. Never binds to a routable interface.
-//!
-//! Honesty rules, the same ones the rest of the app follows:
-//!   * every tool result is the real output of `adb`, the emulator console or
-//!     the Android SDK tools -- nothing here is simulated;
-//!   * a command the device refuses becomes a tool error carrying the real
-//!     output, never a fabricated success;
-//!   * tools that genuinely need the UI (the design reference library, the
-//!     TypeScript accessibility engine) say so instead of pretending;
-//!   * ad-hoc files live in the system temp dir and are removed after use, and
-//!     exported artifacts go to `Documents\DroidDock`.
-
+use crate::{connection, json_store, mirror_stream};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -24,11 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub(crate) const PROTOCOL_VERSION: &str = "2024-11-05";
+const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const PORT_SEARCH: u16 = 20;
 const SHORT: Duration = Duration::from_secs(12);
 const LONG: Duration = Duration::from_secs(320);
 const MAX_BODY: usize = 4 * 1024 * 1024;
-pub(crate) const DEFAULT_PORT: u16 = 8765;
+const DEFAULT_PORT: u16 = 41735;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -42,7 +30,6 @@ fn stamp() -> String {
         .to_string()
 }
 
-/// Keeps chatty dumps usable by an agent instead of dumping a megabyte.
 fn clip(body: &str, max_lines: usize) -> String {
     let lines: Vec<&str> = body.lines().collect();
     if max_lines == 0 || lines.len() <= max_lines {
@@ -56,7 +43,6 @@ fn clip(body: &str, max_lines: usize) -> String {
     )
 }
 
-/// The emulator console answers `KO: ...` when it refuses a command.
 fn emu_reply(out: &str) -> Result<String, String> {
     let trimmed = out.trim();
     if trimmed.is_empty() {
@@ -68,7 +54,6 @@ fn emu_reply(out: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
-/// Windows must not flash a console window for the helpers this server spawns.
 fn quiet(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
@@ -95,7 +80,6 @@ fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Width/height of a PNG, read straight from the IHDR chunk -- no decoder.
 fn png_size(path: &Path) -> Option<(u32, u32)> {
     let bytes = fs::read(path).ok()?;
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
@@ -162,11 +146,16 @@ fn param_desc(name: &str) -> &'static str {
         "flags" => "Flags do intent, separadas por virgula",
         "x" => "Coordenada X em pixels",
         "y" => "Coordenada Y em pixels",
-        "text" => "Texto a procurar na hierarquia da tela",
+        "text" => "Texto a digitar ou a procurar na tela, conforme a tool",
         "rotation" => "0 retrato, 1 paisagem, 2 retrato invertido, 3 paisagem invertida",
         "kind" => "Variante de rede: full, gsm, gprs, edge, umts, hsdpa, lte",
         "profile" => "Perfil de throttling: none, gsm, gprs, edge, umts, hsdpa, lte, 2g, 3g, 4g, 5g",
-        "button" => "back, home, power, recents, camera, volume_up, volume_down, rotate, menu, enter, escape, delete",
+        "button" => "Botao fisico, por exemplo back, home, recents, power, volume_up, enter ou delete",
+        "x1" => "Coordenada X inicial em pixels",
+        "y1" => "Coordenada Y inicial em pixels",
+        "x2" => "Coordenada X final em pixels",
+        "y2" => "Coordenada Y final em pixels",
+        "durationMs" => "Duracao do gesto em milissegundos",
         "number" => "Numero de telefone",
         "message" => "Corpo da mensagem",
         "host" => "Host (10.0.2.2 e o host visto de dentro do emulador)",
@@ -189,9 +178,6 @@ fn param_desc(name: &str) -> &'static str {
     }
 }
 
-/// Builds a JSON Schema out of a compact `name:kind` list. A leading `?` marks
-/// an optional parameter, and `serial` is never required because the server
-/// falls back to the only connected device.
 fn build_schema(spec: &str) -> Value {
     let mut properties = Map::new();
     let mut required: Vec<Value> = Vec::new();
@@ -226,8 +212,6 @@ fn build_schema(spec: &str) -> Value {
     out
 }
 
-/// name, description, param spec. Every entry is a real adb / emulator console /
-/// SDK command, or a tool that truthfully reports why it needs the UI.
 const TOOLS: &[(&str, &str, &str)] = &[
     ("devices_list", "Lista os dispositivos adb ligados (adb devices -l).", ""),
     ("device_info", "Modelo, versao do Android, SDK, ABIs e fingerprint do dispositivo.", "serial"),
@@ -243,7 +227,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("avd_delete", "Apaga um AVD.", "name"),
     ("emulator_info", "Versao do emulador instalado e atualizacao disponivel.", ""),
     ("sdk_status", "Caminho do SDK do Android e ferramentas de linha de comando.", ""),
-    ("mirror_status", "Estado do espelhamento scrcpy.", ""),
+    ("mirror_status", "Espelhamentos abertos no DroidDock e a janela externa aberta pelo MCP.", ""),
     ("mirror_start", "Abre o espelhamento scrcpy numa janela externa.", "?args,serial"),
     ("mirror_stop", "Fecha a janela de espelhamento.", ""),
     ("mirror_screenshot", "Captura a tela que esta sendo espelhada.", "?name,serial"),
@@ -317,6 +301,9 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("a11y_dump", "Hierarquia da UI atual (uiautomator dump).", "serial"),
     ("a11y_tap", "Toque por coordenadas.", "x,y,serial"),
     ("a11y_tap_text", "Toque no elemento cujo texto casa com a busca.", "text,serial"),
+    ("a11y_find", "Lista os elementos cujo texto, descricao ou id casa com a busca, com bounds e centro.", "text,serial"),
+    ("input_swipe", "Arrasta de um ponto a outro. Serve para rolar listas e fazer gestos.", "x1:i,y1:i,x2:i,y2:i,?durationMs:i,serial"),
+    ("input_text", "Digita um texto no campo em foco.", "text,serial"),
     ("a11y_audit_basic", "Auditoria real sobre a hierarquia: alvos de toque, rotulos e ids.", "serial"),
     ("design_geometry", "Geometria real da tela para o overlay de design.", "serial"),
     ("design_capture", "Salva a tela atual como referencia de design.", "?name,serial"),
@@ -339,7 +326,6 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ("mcp_server_info", "Endpoint, porta e contagem de tools deste servidor MCP.", ""),
 ];
 
-/// Every tool the server advertises, as `{name, description, inputSchema}`.
 pub(crate) fn tool_catalog() -> Vec<Value> {
     TOOLS
         .iter()
@@ -352,8 +338,69 @@ pub(crate) fn tool_catalog() -> Vec<Value> {
         })
         .collect()
 }
-/// The mirror is process-wide: one external scrcpy window at a time.
-static MIRROR: Mutex<Option<Child>> = Mutex::new(None);
+
+const HARDWARE_BUTTONS: &[(&str, &str)] = &[
+    ("back", "KEYCODE_BACK"),
+    ("home", "KEYCODE_HOME"),
+    ("recents", "KEYCODE_APP_SWITCH"),
+    ("overview", "KEYCODE_APP_SWITCH"),
+    ("app_switch", "KEYCODE_APP_SWITCH"),
+    ("menu", "KEYCODE_MENU"),
+    ("power", "KEYCODE_POWER"),
+    ("wake", "KEYCODE_WAKEUP"),
+    ("sleep", "KEYCODE_SLEEP"),
+    ("volume_up", "KEYCODE_VOLUME_UP"),
+    ("volume_down", "KEYCODE_VOLUME_DOWN"),
+    ("mute", "KEYCODE_VOLUME_MUTE"),
+    ("camera", "KEYCODE_CAMERA"),
+    ("enter", "KEYCODE_ENTER"),
+    ("escape", "KEYCODE_ESCAPE"),
+    ("esc", "KEYCODE_ESCAPE"),
+    ("delete", "KEYCODE_FORWARD_DEL"),
+    ("del", "KEYCODE_FORWARD_DEL"),
+    ("backspace", "KEYCODE_DEL"),
+    ("tab", "KEYCODE_TAB"),
+    ("media_play_pause", "KEYCODE_MEDIA_PLAY_PAUSE"),
+    ("media_next", "KEYCODE_MEDIA_NEXT"),
+    ("media_previous", "KEYCODE_MEDIA_PREVIOUS"),
+];
+
+struct ExternalMirror {
+    child: Child,
+    serial: String,
+}
+
+static MIRROR: Mutex<Option<ExternalMirror>> = Mutex::new(None);
+
+fn external_mirror() -> MutexGuard<'static, Option<ExternalMirror>> {
+    let mut slot = lock(&MIRROR);
+    let ended = slot.as_mut().is_some_and(|mirror| !matches!(mirror.child.try_wait(), Ok(None)));
+    if ended {
+        *slot = None;
+    }
+    slot
+}
+
+fn sole_device(online: &[(String, String)]) -> Result<String, String> {
+    let mut phones: Vec<(&str, &str)> = Vec::new();
+    for (serial, identity) in online {
+        if !phones.iter().any(|(_, known)| known == identity) {
+            phones.push((serial, identity));
+        }
+    }
+    match phones.as_slice() {
+        [] => Err("nenhum dispositivo adb ligado -- ligue um emulador/aparelho ou passe 'serial'".to_owned()),
+        [(serial, _)] => Ok((*serial).to_owned()),
+        several => {
+            let serials: Vec<&str> = several.iter().map(|(serial, _)| *serial).collect();
+            Err(format!(
+                "ha {} dispositivos ligados, informe 'serial' com um destes valores: {}",
+                several.len(),
+                serials.join(", ")
+            ))
+        }
+    }
+}
 
 struct Ctx {
     state: crate::AppState,
@@ -446,16 +493,19 @@ impl Ctx {
         {
             return Ok(value.to_owned());
         }
-        self.devices()?
+        let roster = connection::roster();
+        if roster.tracking {
+            return sole_device(&roster.reachable());
+        }
+        let online: Vec<(String, String)> = self
+            .devices()?
             .into_iter()
-            .find(|device| device["state"] == json!("device"))
-            .and_then(|device| device["serial"].as_str().map(str::to_owned))
-            .ok_or_else(|| {
-                "nenhum dispositivo adb ligado -- ligue um emulador/aparelho ou passe 'serial'".to_owned()
-            })
+            .filter(|device| device["state"] == json!("device"))
+            .filter_map(|device| device["serial"].as_str().map(|serial| (serial.to_owned(), serial.to_owned())))
+            .collect();
+        sole_device(&online)
     }
 
-    /// Screenshot bytes of the live screen in memory over ADB smart-socket.
     fn screenshot_png(&self, serial: &str) -> Result<Vec<u8>, String> {
         let bytes = crate::adb_client::exec_bytes(
             serial,
@@ -471,7 +521,6 @@ impl Ctx {
         Ok(bytes)
     }
 
-    /// Writes a PNG into `Documents\DroidDock` and returns its absolute path.
     fn save_png(&self, prefix: &str, name: Option<&str>, bytes: &[u8]) -> Result<PathBuf, String> {
         let dir = crate::devtools::export_dir()?;
         let file = format!(
@@ -538,7 +587,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
     };
 
     match name {
-        // ------------------------------------------------------------- devices
         "devices_list" => Ok(text(ctx.adb(&["devices", "-l"], SHORT)?)),
         "device_info" => {
             let serial = serial()?;
@@ -594,7 +642,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
             let serial = serial()?;
             Ok(text(ctx.emu(&serial, &s("cmd")?)?))
         }
-        // ----------------------------------------------------------------- avd
         "avd_list" => {
             let exe = ctx.emulator_exe()?;
             let out = crate::run_sdk_tool(&exe, &["-list-avds"], SHORT)?;
@@ -698,18 +745,20 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "scrcpy": ctx.state.binaries_dir.join("scrcpy.exe").display().to_string(),
             })))
         }
-        // -------------------------------------------------------------- mirror
         "mirror_status" => {
-            let running = lock(&MIRROR).is_some();
+            let external = external_mirror()
+                .as_ref()
+                .map(|mirror| json!({"serial": mirror.serial, "pid": mirror.child.id()}));
+            let sessions = mirror_stream::views();
             Ok(json_result(json!({
-                "running": running,
-                "external": true,
-                "note": "o espelhamento iniciado pelo MCP abre uma janela externa do scrcpy; encaixar o video dentro da UI e exclusivo da janela principal do DroidDock",
+                "running": external.is_some() || !sessions.is_empty(),
+                "sessions": sessions,
+                "external": external,
             })))
         }
         "mirror_start" => {
             let serial = serial()?;
-            if lock(&MIRROR).is_some() {
+            if external_mirror().is_some() {
                 return Err("ja existe uma janela de espelhamento aberta pelo MCP -- pare antes de abrir outra".to_owned());
             }
             let exe = ctx.state.binaries_dir.join("scrcpy.exe");
@@ -729,17 +778,17 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 .spawn()
                 .map_err(|e| format!("nao foi possivel iniciar o scrcpy: {e}"))?;
             let pid = child.id();
-            *lock(&MIRROR) = Some(child);
+            *external_mirror() = Some(ExternalMirror { child, serial: serial.clone() });
             Ok(text(format!(
                 "scrcpy aberto numa janela externa para {serial} (pid {pid})"
             )))
         }
         "mirror_stop" => {
-            let taken = lock(&MIRROR).take();
+            let taken = external_mirror().take();
             match taken {
-                Some(mut child) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                Some(mut mirror) => {
+                    let _ = mirror.child.kill();
+                    let _ = mirror.child.wait();
                     Ok(text("janela de espelhamento do MCP fechada"))
                 }
                 None => Err("nenhuma janela de espelhamento aberta pelo MCP".to_owned()),
@@ -761,7 +810,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
             let extra = o("args").unwrap_or_default();
             Ok(text(format!("scrcpy -s {serial} {extra}").trim().to_owned()))
         }
-        // -------------------------------------------------------------- logcat
         "logcat_dump" => {
             let serial = serial()?;
             let lines = i("lines").unwrap_or(400).clamp(1, 20000).to_string();
@@ -812,7 +860,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
             let serial = serial()?;
             Ok(text(ctx.adb(&["-s", serial.as_str(), "logcat", "-g"], SHORT)?))
         }
-        // ------------------------------------------------------- device state
         "state_battery" => {
             let serial = serial()?;
             Ok(text(ctx.sh(&serial, "dumpsys battery", SHORT)?))
@@ -906,7 +953,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "output": out.trim(),
             })))
         }
-        // ----------------------------------------------------------- controls
         "set_airplane_mode" => {
             let serial = serial()?;
             let on = truthy("on")?;
@@ -1234,31 +1280,14 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
         "hardware_button" => {
             let serial = serial()?;
             let button = s("button")?.to_lowercase();
-            let key = match button.as_str() {
-                "back" => "KEYCODE_BACK",
-                "home" => "KEYCODE_HOME",
-                "recents" | "overview" | "app_switch" => "KEYCODE_APP_SWITCH",
-                "menu" => "KEYCODE_MENU",
-                "power" => "KEYCODE_POWER",
-                "wake" => "KEYCODE_WAKEUP",
-                "sleep" => "KEYCODE_SLEEP",
-                "volume_up" => "KEYCODE_VOLUME_UP",
-                "volume_down" => "KEYCODE_VOLUME_DOWN",
-                "mute" => "KEYCODE_VOLUME_MUTE",
-                "camera" => "KEYCODE_CAMERA",
-                "enter" => "KEYCODE_ENTER",
-                "escape" | "esc" => "KEYCODE_ESCAPE",
-                "delete" | "del" => "KEYCODE_FORWARD_DEL",
-                "tab" => "KEYCODE_TAB",
-                "media_play_pause" => "KEYCODE_MEDIA_PLAY_PAUSE",
-                "media_next" => "KEYCODE_MEDIA_NEXT",
-                "media_previous" => "KEYCODE_MEDIA_PREVIOUS",
-                other => {
-                    return Err(format!(
-                        "botao desconhecido: '{other}' (use back, home, recents, menu, power, wake, sleep, volume_up, volume_down, mute, camera, enter, escape, delete, tab, media_play_pause, media_next ou media_previous)"
-                    ))
-                }
-            };
+            let key = HARDWARE_BUTTONS
+                .iter()
+                .find(|(name, _)| *name == button)
+                .map(|(_, key)| *key)
+                .ok_or_else(|| {
+                    let known: Vec<&str> = HARDWARE_BUTTONS.iter().map(|(name, _)| *name).collect();
+                    format!("botao desconhecido: '{button}' (use {})", known.join(", "))
+                })?;
             Ok(json_result(json!({
                 "button": button,
                 "keyevent": key,
@@ -1315,7 +1344,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "output": out,
             })))
         }
-        // ----------------------------------------------------------------- apps
         "apps_list" => {
             let serial = serial()?;
             let third_party = args
@@ -1710,13 +1738,9 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 {"id": "home", "label": "Home", "hint": "am start -a MAIN -c HOME", "action": "android.intent.action.MAIN"}
             ],
         }))),
-        // ---------------------------------------------------------------- files
         "fs_list" => {
             let serial = serial()?;
             let path = crate::devtools::guard_path(&s("path")?)?;
-            // Like the app's own listing: `ls -la /sdcard` prints the symlink
-            // itself instead of its children, so probe first and list directories
-            // with a trailing slash.
             let probe = path.trim_end_matches('/');
             let probe = if probe.is_empty() { "/" } else { probe };
             let is_dir = ctx
@@ -1916,7 +1940,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "text": body,
             })))
         }
-        // ------------------------------------------------------------ snapshots
         "snapshot_list" => {
             let serial = serial()?;
             let out = ctx.emu(&serial, "avd snapshot list")?;
@@ -1966,7 +1989,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "snapshots": names,
             })))
         }
-        // ---------------------------------------------------------- performance
         "perf_gfxinfo" => {
             let serial = serial()?;
             let target = o("package");
@@ -2032,7 +2054,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
             let serial = serial()?;
             Ok(text(clip(&ctx.sh(&serial, "dumpsys procstats --hours 3", LONG)?, 80)))
         }
-        // -------------------------------------------------------- accessibility
         "a11y_dump" => {
             let serial = serial()?;
             Ok(text(a11y_xml(&ctx, &serial)?))
@@ -2070,6 +2091,44 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "tap": {"x": x, "y": y},
                 "output": out.trim(),
             })))
+        }
+        "a11y_find" => {
+            let serial = serial()?;
+            let needle = s("text")?;
+            let xml = a11y_xml(&ctx, &serial)?;
+            let matches = xml_matches(&xml, &needle);
+            Ok(json_result(json!({"serial": serial, "count": matches.len(), "matches": matches})))
+        }
+        "input_swipe" => {
+            let serial = serial()?;
+            let point = |key: &str| -> Result<i64, String> {
+                i(key).filter(|value| *value >= 0).ok_or_else(|| {
+                    format!("o parametro '{key}' e obrigatorio e nao pode ser negativo")
+                })
+            };
+            let (x1, y1, x2, y2) = (point("x1")?, point("y1")?, point("x2")?, point("y2")?);
+            let duration = i("durationMs").unwrap_or(300).clamp(20, 5000);
+            let out = ctx.sh(&serial, &format!("input swipe {x1} {y1} {x2} {y2} {duration}"), SHORT)?;
+            Ok(json_result(json!({
+                "serial": serial,
+                "from": {"x": x1, "y": y1},
+                "to": {"x": x2, "y": y2},
+                "durationMs": duration,
+                "output": out.trim(),
+            })))
+        }
+        "input_text" => {
+            let serial = serial()?;
+            let typed = args.get("text").and_then(Value::as_str).filter(|text| !text.is_empty());
+            let typed = typed.ok_or("o parametro 'text' e obrigatorio")?;
+            if !mirror_stream::type_text(&serial, typed) {
+                let command = input_text_command(typed)?;
+                let out = ctx.sh(&serial, &command, SHORT)?;
+                if !out.trim().is_empty() {
+                    return Err(format!("o Android recusou o texto: {}", clip(&out, 6)));
+                }
+            }
+            Ok(json_result(json!({"serial": serial, "typed": typed})))
         }
         "a11y_audit_basic" => {
             let serial = serial()?;
@@ -2160,7 +2219,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "note": "auditoria estrutural sobre o dump bruto do uiautomator; a auditoria WCAG completa (16 detectores e 48 verificacoes, com realce bidirecional) roda na aba Accessibility do app",
             })))
         }
-        // --------------------------------------------------------------- design
         "design_geometry" => {
             let serial = serial()?;
             let size_out = ctx.sh(&serial, "wm size", SHORT)?;
@@ -2246,7 +2304,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "note": "os cinco modos de comparacao (Overlay, Diff, Side-by-side, Slider e Hover) e a regua de pixels rodam na webview, na aba Design do app; aqui estao as referencias em disco que eles consomem",
             })))
         }
-        // ----------------------------------------------------------------- bugs
         "bug_capture" => {
             let serial = serial()?;
             let seconds = i("seconds").unwrap_or(15).clamp(3, 180) as u64;
@@ -2274,9 +2331,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
             let mut child = record
                 .spawn()
                 .map_err(|e| format!("nao foi possivel iniciar o screenrecord: {e}"))?;
-            // Let `screenrecord` stop itself at `--time-limit` so it writes the
-            // mp4 trailer, then reap it: killing the adb client in that same
-            // second left a header-only file behind.
             thread::sleep(Duration::from_secs(seconds + 3));
             if matches!(child.try_wait(), Ok(None)) {
                 let _ = child.kill();
@@ -2381,7 +2435,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "generatedAt": stamp(),
             })))
         }
-        // -------------------------------------------------------------- catalog
         "catalog_images" => {
             let out = ctx.sdk_run("sdkmanager", &["--list"], LONG)?;
             let mut parsed = crate::devtools::parse_catalog(&out);
@@ -2431,7 +2484,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
                 "output": clip(&out, 200),
             })))
         }
-        // ---------------------------------------------------------------- proxy
         "proxy_status" => Ok(json_result(crate::proxy::status_json())),
         "proxy_start" => {
             let port = i("port").unwrap_or(8888).clamp(1024, 65535) as u16;
@@ -2512,7 +2564,7 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
             Ok(json_result(json!({
                 "name": "droiddock",
                 "version": env!("CARGO_PKG_VERSION"),
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersions": PROTOCOL_VERSIONS,
                 "tools": tools.len(),
                 "endpoint": format!("http://127.0.0.1:{}/mcp", ctx.port),
                 "loopbackOnly": true,
@@ -2527,12 +2579,6 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
     }
 }
 
-// --------------------------------------------------------------------- uiautomator
-// O dump do uiautomator e XML simples e plano: uma lista de elementos <node ... />
-// sem filhos aninhados relevantes para leitura de atributos. Um scanner de atributos
-// e suficiente e evita trazer um parser XML inteiro so para isto.
-
-/// Recorta todos os elementos `<node .../>` do dump.
 pub(crate) fn xml_nodes(xml: &str) -> Vec<&str> {
     let mut nodes = Vec::new();
     let mut rest = xml;
@@ -2549,7 +2595,6 @@ pub(crate) fn xml_nodes(xml: &str) -> Vec<&str> {
     nodes
 }
 
-/// Le um atributo de um elemento recortado por `xml_nodes`.
 pub(crate) fn xml_attr(node: &str, key: &str) -> String {
     let needle = format!("{key}=\"");
     let Some(start) = node.find(&needle) else {
@@ -2562,7 +2607,6 @@ pub(crate) fn xml_attr(node: &str, key: &str) -> String {
     }
 }
 
-/// Converte `bounds="[x1,y1][x2,y2]"` em `(x1, y1, x2, y2)`.
 pub(crate) fn xml_bounds(node: &str) -> Option<(f64, f64, f64, f64)> {
     let raw = xml_attr(node, "bounds");
     let cleaned = raw.replace('[', " ").replace(']', " ").replace(',', " ");
@@ -2576,13 +2620,11 @@ pub(crate) fn xml_bounds(node: &str) -> Option<(f64, f64, f64, f64)> {
     }
 }
 
-/// Centro de um elemento, em pixels.
 pub(crate) fn xml_center(node: &str) -> Option<(i64, i64)> {
     let (x1, y1, x2, y2) = xml_bounds(node)?;
     Some((((x1 + x2) / 2.0) as i64, ((y1 + y2) / 2.0) as i64))
 }
 
-/// Densidade da tela em dpi, lida de `wm density`; 160 quando o shell nao responde.
 pub(crate) fn wm_density_value(dump: &str) -> f64 {
     dump.lines()
         .find_map(|line| line.split_whitespace().last().and_then(|v| v.parse::<f64>().ok()))
@@ -2590,7 +2632,6 @@ pub(crate) fn wm_density_value(dump: &str) -> f64 {
         .unwrap_or(160.0)
 }
 
-/// Tarja `<node ...>` que casa com o texto ou o content-desc informado.
 pub(crate) fn xml_find(xml: &str, needle: &str) -> Option<String> {
     let lowered = needle.to_lowercase();
     for node in xml_nodes(xml) {
@@ -2604,8 +2645,39 @@ pub(crate) fn xml_find(xml: &str, needle: &str) -> Option<String> {
     None
 }
 
-/// Roda o dump do uiautomator em memoria via `/dev/tty` (sem arquivo em `/sdcard`),
-/// caindo para `/sdcard` apenas se uma imagem antiga recusar `/dev/tty`.
+fn xml_matches(xml: &str, needle: &str) -> Vec<Value> {
+    let needle = needle.to_lowercase();
+    xml_nodes(xml)
+        .into_iter()
+        .filter(|node| {
+            ["text", "content-desc", "resource-id"]
+                .iter()
+                .any(|attribute| xml_attr(node, attribute).to_lowercase().contains(&needle))
+        })
+        .map(|node| {
+            json!({
+                "text": xml_attr(node, "text"),
+                "contentDesc": xml_attr(node, "content-desc"),
+                "resourceId": xml_attr(node, "resource-id"),
+                "class": xml_attr(node, "class"),
+                "clickable": xml_attr(node, "clickable") == "true",
+                "bounds": xml_attr(node, "bounds"),
+                "center": xml_center(node).map(|(x, y)| json!({"x": x, "y": y})),
+            })
+        })
+        .collect()
+}
+
+fn input_text_command(text: &str) -> Result<String, String> {
+    if !text.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+        return Err(
+            "sem um espelhamento aberto no DroidDock o Android so aceita texto ASCII em uma linha; abra o Live desse aparelho para digitar acentos e emojis"
+                .to_owned(),
+        );
+    }
+    Ok(format!("input text {}", crate::devtools::sq(&text.replace(' ', "%s"))))
+}
+
 fn a11y_xml(ctx: &Ctx, serial: &str) -> Result<String, String> {
     let tty_out = ctx.sh(serial, "uiautomator dump /dev/tty", LONG).unwrap_or_default();
     if let Some(xml) = crate::devtools::extract_hierarchy_xml(&tty_out) {
@@ -2628,15 +2700,6 @@ fn a11y_xml(ctx: &Ctx, serial: &str) -> Result<String, String> {
     ))
 }
 
-// ---------------------------------------------------------------- servidor
-//
-// Transporte HTTP sobre loopback, JSON-RPC 2.0. Uma conexao por requisicao:
-// o cliente (Codex, Claude Desktop, qualquer agente) envia `POST /mcp` com o
-// envelope JSON-RPC e recebe `application/json` -- ou `text/event-stream`
-// quando pede SSE no cabecalho `Accept`. Interface nao-loopback e recusada
-// mesmo que alguem consiga abrir a porta.
-
-/// Estado do servidor enquanto ele esta no ar.
 struct Server {
     port: u16,
     started: Instant,
@@ -2665,7 +2728,6 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// Le um corpo `Transfer-Encoding: chunked` ate o chunk final.
 fn read_chunked(stream: &mut TcpStream, mut pending: Vec<u8>) -> Result<Vec<u8>, String> {
     let mut out: Vec<u8> = Vec::new();
     let mut buf = [0u8; 8192];
@@ -2707,8 +2769,19 @@ fn read_chunked(stream: &mut TcpStream, mut pending: Vec<u8>) -> Result<Vec<u8>,
     }
 }
 
-/// Le a requisicao inteira: `(metodo, caminho, corpo, pediu SSE)`.
-fn read_request(stream: &mut TcpStream) -> Result<(String, String, String, bool, Option<String>), String> {
+#[derive(Default)]
+struct HttpRequest {
+    method: String,
+    path: String,
+    body: String,
+    wants_sse: bool,
+    authorization: Option<String>,
+    origin: Option<String>,
+    host: Option<String>,
+    protocol: Option<String>,
+}
+
+fn read_request(stream: &mut TcpStream) -> Result<HttpRequest, String> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
     let mut buf: Vec<u8> = Vec::with_capacity(8192);
     let mut chunk = [0u8; 8192];
@@ -2731,30 +2804,32 @@ fn read_request(stream: &mut TcpStream) -> Result<(String, String, String, bool,
     let mut lines = head.split("\r\n");
     let request_line = lines.next().unwrap_or_default().to_owned();
     let mut parts = request_line.split(' ');
-    let method = parts.next().unwrap_or_default().trim().to_uppercase();
-    let path = parts.next().unwrap_or("/").trim().to_owned();
+    let mut request = HttpRequest {
+        method: parts.next().unwrap_or_default().trim().to_uppercase(),
+        path: parts.next().unwrap_or("/").split('?').next().unwrap_or("/").trim().to_owned(),
+        ..HttpRequest::default()
+    };
     let mut content_length = 0usize;
     let mut is_chunked = false;
-    let mut wants_sse = false;
-    let mut authorization: Option<String> = None;
     for line in lines {
-        let lower = line.to_lowercase();
-        if let Some(value) = lower.strip_prefix("content-length:") {
-            content_length = value.trim().parse().unwrap_or(0);
+        let Some((name, value)) = line.split_once(':') else { continue };
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
         }
-        if lower.starts_with("transfer-encoding:") && lower.contains("chunked") {
-            is_chunked = true;
+        match name.trim().to_ascii_lowercase().as_str() {
+            "content-length" => content_length = value.parse().unwrap_or(0),
+            "transfer-encoding" => is_chunked = value.to_ascii_lowercase().contains("chunked"),
+            "accept" => request.wants_sse = accepts_only_sse(value),
+            "authorization" => request.authorization = Some(value.to_owned()),
+            "origin" => request.origin = Some(value.to_owned()),
+            "host" => request.host = Some(value.to_owned()),
+            "mcp-protocol-version" => request.protocol = Some(value.to_owned()),
+            _ => {}
         }
-        if lower.starts_with("accept:") && lower.contains("text/event-stream") {
-            wants_sse = true;
-        }
-        // O token e case-sensitive: corta o valor na linha original, nao em `lower`.
-        if lower.starts_with("authorization:") {
-            authorization = line
-                .split_once(':')
-                .map(|(_, value)| value.trim().to_owned())
-                .filter(|value| !value.is_empty());
-        }
+    }
+    if content_length > MAX_BODY {
+        return Err(format!("corpo JSON-RPC grande demais (limite {MAX_BODY} bytes)"));
     }
     let mut body = buf[head_end..].to_vec();
     if is_chunked {
@@ -2776,27 +2851,65 @@ fn read_request(stream: &mut TcpStream) -> Result<(String, String, String, bool,
     if body.len() > MAX_BODY {
         return Err(format!("corpo JSON-RPC grande demais (limite {MAX_BODY} bytes)"));
     }
-    Ok((
-        method,
-        path,
-        String::from_utf8_lossy(&body).to_string(),
-        wants_sse,
-        authorization,
-    ))
+    request.body = String::from_utf8_lossy(&body).to_string();
+    Ok(request)
 }
 
-/// Responde e fecha: `Connection: close` diz ao cliente que a troca acabou.
-fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &str) {
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Headers: content-type, mcp-session-id, accept, authorization\r\n\
-         Access-Control-Allow-Methods: POST, GET, OPTIONS\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(body.as_bytes());
-    let _ = stream.flush();
+fn accepts_only_sse(accept: &str) -> bool {
+    let accept = accept.to_ascii_lowercase();
+    accept.contains("text/event-stream") && !accept.contains("application/json") && !accept.contains("*/*")
+}
+
+fn is_loopback_host(authority: &str) -> bool {
+    let host = match authority.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
+}
+
+fn is_trusted_origin(origin: &str) -> bool {
+    match origin.split_once("://") {
+        Some(("http" | "https", authority)) => is_loopback_host(authority),
+        Some(_) => true,
+        None => false,
+    }
+}
+
+struct Reply<'a> {
+    stream: &'a mut TcpStream,
+    origin: Option<String>,
+}
+
+impl Reply<'_> {
+    fn send(&mut self, status: &str, content_type: &str, body: &str) {
+        self.send_with(status, content_type, body, "");
+    }
+
+    fn send_with(&mut self, status: &str, content_type: &str, body: &str, extra: &str) {
+        let cors = self.origin.as_ref().map_or_else(String::new, |origin| {
+            format!(
+                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n\
+                 Access-Control-Allow-Headers: content-type, mcp-session-id, mcp-protocol-version, accept, authorization\r\n\
+                 Access-Control-Allow-Methods: POST, OPTIONS\r\n"
+            )
+        });
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+             Cache-Control: no-store\r\n{cors}{extra}Connection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = self.stream.write_all(head.as_bytes());
+        let _ = self.stream.write_all(body.as_bytes());
+        let _ = self.stream.flush();
+    }
+
+    fn refuse(&mut self, errors: &Mutex<Vec<String>>, status: &str, message: &str, extra: &str) {
+        push_error(errors, message.to_owned());
+        let body = rpc_error(Value::Null, -32600, message, None).to_string();
+        self.send_with(status, "application/json", &body, extra);
+    }
 }
 
 fn rpc_result(id: Value, result: Value) -> Value {
@@ -2811,7 +2924,6 @@ fn rpc_error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value 
     json!({"jsonrpc": "2.0", "id": id, "error": error})
 }
 
-/// Despacha uma mensagem JSON-RPC. `None` significa notificacao (sem resposta).
 fn dispatch(ctx: &Ctx, message: &Value, hits: &AtomicU64) -> Option<Value> {
     hits.fetch_add(1, Ordering::Relaxed);
     if !message.is_object() {
@@ -2837,21 +2949,21 @@ fn dispatch(ctx: &Ctx, message: &Value, hits: &AtomicU64) -> Option<Value> {
             None,
         ));
     }
-    // Notificacao: o protocolo proibe responder, inclusive em caso de erro.
     let id = id?;
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let response = match method.as_str() {
         "initialize" => rpc_result(
             id,
             json!({
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": negotiated_version(&params),
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "droiddock", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": format!(
                     "Servidor MCP do DroidDock ({} tools). Cada tool executa adb, o console do \
                      emulador ou as ferramentas do SDK Android de verdade: nunca devolve resultado \
                      inventado, e uma recusa do aparelho vira erro com a saida real. O servidor \
-                     escuta apenas em 127.0.0.1:{}, enquanto a janela do DroidDock estiver aberta.",
+                     escuta apenas em 127.0.0.1:{}, enquanto o DroidDock estiver aberto, inclusive em \
+                     segundo plano.",
                     tool_catalog().len(),
                     ctx.port
                 ),
@@ -2881,8 +2993,6 @@ fn dispatch(ctx: &Ctx, message: &Value, hits: &AtomicU64) -> Option<Value> {
                         ))
                     }
                 };
-                // Erro de tool e resultado, nao erro de protocolo: o cliente
-                // precisa ver a mensagem real dentro do conteudo.
                 match call_tool(ctx, &name, &args) {
                     Ok(value) => rpc_result(id, value),
                     Err(message) => rpc_result(id, tool_err(message)),
@@ -2911,19 +3021,22 @@ fn dispatch(ctx: &Ctx, message: &Value, hits: &AtomicU64) -> Option<Value> {
     Some(response)
 }
 
-/// Atende uma conexao: le uma requisicao e responde.
+fn negotiated_version(params: &Value) -> &'static str {
+    let requested = params.get("protocolVersion").and_then(Value::as_str).unwrap_or_default();
+    PROTOCOL_VERSIONS.into_iter().find(|version| *version == requested).unwrap_or(PROTOCOL_VERSIONS[0])
+}
+
 fn handle_connection(
     stream: &mut TcpStream,
     ctx: &Ctx,
     hits: &AtomicU64,
     errors: &Mutex<Vec<String>>,
 ) {
-    let (method, _path, body, wants_sse, authorization) = match read_request(stream) {
+    let request = match read_request(stream) {
         Ok(request) => request,
         Err(message) => {
             push_error(errors, message.clone());
-            respond(
-                stream,
+            Reply { stream, origin: None }.send(
                 "400 Bad Request",
                 "application/json",
                 &rpc_error(Value::Null, -32700, &message, None).to_string(),
@@ -2931,44 +3044,64 @@ fn handle_connection(
             return;
         }
     };
-    if method == "OPTIONS" {
-        respond(stream, "204 No Content", "text/plain; charset=utf-8", "");
+    let mut reply = Reply { stream, origin: None };
+    if let Some(origin) = request.origin.as_deref().filter(|origin| !is_trusted_origin(origin)) {
+        reply.refuse(errors, "403 Forbidden", &format!("origem recusada: {origin}"), "");
         return;
     }
-    // Bearer opcional: quando a sessao foi iniciada com token, todo metodo alem
-    // do preflight CORS precisa de `Authorization: Bearer <token>`.
+    if let Some(host) = request.host.as_deref().filter(|host| !is_loopback_host(host)) {
+        reply.refuse(errors, "403 Forbidden", &format!("host recusado: {host}"), "");
+        return;
+    }
+    reply.origin = request.origin.clone();
+    if !matches!(request.path.as_str(), "/" | "/mcp" | "/mcp/") {
+        reply.refuse(errors, "404 Not Found", &format!("caminho desconhecido: {}", request.path), "");
+        return;
+    }
+    if request.method == "OPTIONS" {
+        reply.send("204 No Content", "text/plain; charset=utf-8", "");
+        return;
+    }
     if let Some(expected) = ctx.token.as_deref() {
-        let expected_header = format!("Bearer {expected}");
-        if authorization.as_deref() != Some(expected_header.as_str()) {
-            push_error(errors, "requisicao sem bearer token valido".to_owned());
-            respond(
-                stream,
+        if request.authorization.as_deref() != Some(format!("Bearer {expected}").as_str()) {
+            reply.refuse(
+                errors,
                 "401 Unauthorized",
-                "application/json",
-                &json!({
-                    "error": "unauthorized",
-                    "note": "este servidor MCP foi iniciado com token; envie Authorization: Bearer <token>",
-                })
-                .to_string(),
+                "este servidor MCP exige o header Authorization: Bearer <token>",
+                "WWW-Authenticate: Bearer\r\n",
             );
             return;
         }
     }
-    if method != "POST" {
+    if request.method == "GET" && request.path == "/" {
         let info = json!({
             "name": "droiddock",
-            "protocolVersion": PROTOCOL_VERSION,
-            "transport": "http",
+            "protocolVersions": PROTOCOL_VERSIONS,
             "endpoint": format!("http://127.0.0.1:{}/mcp", ctx.port),
-            "tools": tool_catalog().len(),
-            "note": "envie JSON-RPC 2.0 por POST para /mcp; este servidor so aceita loopback",
+            "tools": TOOLS.len(),
         });
-        respond(stream, "200 OK", "application/json", &info.to_string());
+        reply.send("200 OK", "application/json", &info.to_string());
         return;
     }
-    let trimmed = body.trim();
+    if request.method != "POST" {
+        reply.refuse(
+            errors,
+            "405 Method Not Allowed",
+            &format!("{} nao e aceito, envie JSON-RPC por POST", request.method),
+            "Allow: POST, OPTIONS\r\n",
+        );
+        return;
+    }
+    if let Some(version) = request.protocol.as_deref().filter(|version| !PROTOCOL_VERSIONS.contains(version)) {
+        let message = format!("versao de protocolo nao suportada: {version}");
+        push_error(errors, message.clone());
+        let body = rpc_error(Value::Null, -32600, &message, Some(json!({"supported": PROTOCOL_VERSIONS})));
+        reply.send("400 Bad Request", "application/json", &body.to_string());
+        return;
+    }
+    let trimmed = request.body.trim();
     if trimmed.is_empty() {
-        respond(stream, "202 Accepted", "text/plain; charset=utf-8", "");
+        reply.send("202 Accepted", "text/plain; charset=utf-8", "");
         return;
     }
     let parsed: Value = match serde_json::from_str(trimmed) {
@@ -2976,9 +3109,7 @@ fn handle_connection(
         Err(e) => {
             let message = format!("corpo nao e JSON valido: {e}");
             push_error(errors, message.clone());
-            respond(
-                stream,
-                "400 Bad Request",
+            reply.send("400 Bad Request",
                 "application/json",
                 &rpc_error(Value::Null, -32700, &message, None).to_string(),
             );
@@ -2993,9 +3124,8 @@ fn handle_connection(
             .collect(),
         single => dispatch(ctx, single, hits).into_iter().collect(),
     };
-    // Notificacao sozinha: nada a devolver, mas o cliente merece um status claro.
     if responses.is_empty() {
-        respond(stream, "202 Accepted", "text/plain; charset=utf-8", "");
+        reply.send("202 Accepted", "text/plain; charset=utf-8", "");
         return;
     }
     let payload = if was_batch {
@@ -3007,19 +3137,16 @@ fn handle_connection(
             .unwrap_or(Value::Null)
             .to_string()
     };
-    if wants_sse {
-        respond(
-            stream,
-            "200 OK",
+    if request.wants_sse {
+        reply.send("200 OK",
             "text/event-stream",
             &format!("event: message\ndata: {payload}\n\n"),
         );
     } else {
-        respond(stream, "200 OK", "application/json", &payload);
+        reply.send("200 OK", "application/json", &payload);
     }
 }
 
-/// Aceita conexoes bloqueando no kernel ate `stop` virar verdadeiro e ser acordado por `TcpStream::connect`.
 fn serve(
     listener: TcpListener,
     ctx: Arc<Ctx>,
@@ -3035,7 +3162,6 @@ fn serve(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                // Defesa em profundidade: so loopback, mesmo com a porta aberta.
                 if !peer.ip().is_loopback() {
                     continue;
                 }
@@ -3066,73 +3192,99 @@ fn serve(
     }
 }
 
-fn status_value(note: Option<String>) -> Value {
+fn status_value() -> Value {
+    let saved = settings();
     let guard = lock(&SERVER);
-    let tools = tool_catalog().len();
-    match guard.as_ref() {
-        Some(server) => json!({
-            "running": true,
-            "port": server.port,
-            "tools": tools,
-            "endpoint": format!("http://127.0.0.1:{}/mcp", server.port),
-            "requests": server.hits.load(Ordering::Relaxed),
-            "uptimeSeconds": server.started.elapsed().as_secs(),
-            "authRequired": server.token.is_some(),
-            "errors": lock(&server.errors).clone(),
-            "note": note,
-        }),
-        None => json!({
-            "running": false,
-            "port": 0,
-            "tools": tools,
-            "endpoint": String::new(),
-            "requests": 0,
-            "uptimeSeconds": 0,
-            "authRequired": false,
-            "errors": Vec::<String>::new(),
-            "note": note,
-        }),
+    let mut status = json!({
+        "running": false,
+        "port": saved.port,
+        "token": saved.token,
+        "tools": TOOLS.len(),
+        "endpoint": format!("http://127.0.0.1:{}/mcp", saved.port),
+        "requests": 0,
+        "uptimeSeconds": 0,
+        "errors": Vec::<String>::new(),
+    });
+    if let Some(server) = guard.as_ref() {
+        status["running"] = json!(true);
+        status["port"] = json!(server.port);
+        status["token"] = json!(server.token);
+        status["endpoint"] = json!(format!("http://127.0.0.1:{}/mcp", server.port));
+        status["requests"] = json!(server.hits.load(Ordering::Relaxed));
+        status["uptimeSeconds"] = json!(server.started.elapsed().as_secs());
+        status["errors"] = json!(*lock(&server.errors));
+    }
+    status
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Settings {
+    enabled: bool,
+    port: u16,
+    token: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { enabled: false, port: DEFAULT_PORT, token: None }
     }
 }
 
-/// Sobe o servidor MCP em `127.0.0.1:<port>` (porta 0 = o sistema escolhe).
-/// `token` opcional exige `Authorization: Bearer <token>` nas chamadas.
-#[tauri::command(async)]
-pub(crate) fn mcp_start(
-    port: u16,
-    token: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<Value, String> {
-    let binaries = state.binaries_dir.clone();
-    let token = token
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    if let Some(value) = token.as_deref() {
-        if !valid_token(value) {
-            return Err(
-                "token invalido: use ate 64 chars de letras, numeros, '.', '_' ou '-'".to_owned(),
-            );
+struct SettingsStore {
+    path: PathBuf,
+    current: Settings,
+}
+
+static SETTINGS: Mutex<Option<SettingsStore>> = Mutex::new(None);
+
+fn settings() -> Settings {
+    lock(&SETTINGS).as_ref().map(|store| store.current.clone()).unwrap_or_default()
+}
+
+fn remember(change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let mut slot = lock(&SETTINGS);
+    let Some(store) = slot.as_mut() else { return Ok(()) };
+    change(&mut store.current);
+    json_store::save(&store.path, &store.current)
+        .map_err(|e| format!("nao foi possivel salvar a configuracao do MCP: {e}"))
+}
+
+pub(crate) fn restore(path: PathBuf, binaries: &Path) -> Result<(), String> {
+    let current: Settings = json_store::load(&path);
+    *lock(&SETTINGS) = Some(SettingsStore { path, current: current.clone() });
+    if current.enabled {
+        start_server(current.port, current.token, binaries)?;
+    }
+    Ok(())
+}
+
+fn bind_near(port: u16) -> Result<TcpListener, String> {
+    let taken = |e: &std::io::Error| {
+        matches!(e.kind(), std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied)
+    };
+    let mut refusal = String::new();
+    for candidate in port..=port.saturating_add(if port == 0 { 0 } else { PORT_SEARCH }) {
+        match TcpListener::bind((Ipv4Addr::LOCALHOST, candidate)) {
+            Ok(listener) => return Ok(listener),
+            Err(e) if taken(&e) => refusal = format!("a porta {port} e as seguintes estao ocupadas ({e})"),
+            Err(e) => return Err(format!("nao foi possivel abrir a porta {candidate}: {e}")),
         }
     }
+    Err(refusal)
+}
+
+fn start_server(port: u16, token: Option<String>, binaries: &Path) -> Result<u16, String> {
     let mut guard = lock(&SERVER);
     if let Some(server) = guard.as_ref() {
-        return Err(format!(
-            "o servidor MCP ja esta no ar em http://127.0.0.1:{} -- pare antes de iniciar de novo",
-            server.port
-        ));
+        return Err(format!("o servidor MCP ja esta no ar na porta {}", server.port));
     }
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| {
-        format!(
-            "nao foi possivel abrir a porta {port} em 127.0.0.1: {e} \
-             (escolha outra porta livre, por exemplo 8765)"
-        )
-    })?;
+    let listener = bind_near(port)?;
     let bound = listener
         .local_addr()
         .map_err(|e| format!("porta aberta mas sem endereco local: {e}"))?
         .port();
-    // O contexto carrega a porta real: as tools que citam o endpoint usam este valor.
-    let mut ctx = Ctx::new(binaries);
+    let mut ctx = Ctx::new(binaries.to_owned());
     ctx.port = bound;
     ctx.token = token.clone();
     let ctx = Arc::new(ctx);
@@ -3140,7 +3292,6 @@ pub(crate) fn mcp_start(
     let hits = Arc::new(AtomicU64::new(0));
     let errors = Arc::new(Mutex::new(Vec::new()));
     let accept_thread = {
-        let ctx = Arc::clone(&ctx);
         let stop = Arc::clone(&stop);
         let hits = Arc::clone(&hits);
         let errors = Arc::clone(&errors);
@@ -3155,58 +3306,66 @@ pub(crate) fn mcp_start(
         token,
         accept_thread: Some(accept_thread),
     });
-    drop(guard);
-    Ok(status_value(Some(format!(
-        "servidor MCP escutando apenas em 127.0.0.1:{bound}"
-    ))))
+    Ok(bound)
 }
 
-/// Fecha o listener imediatamente acordando o `accept()` bloqueado.
+#[tauri::command(async)]
+pub(crate) fn mcp_start(
+    port: u16,
+    token: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Value, String> {
+    let token = token.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
+    if token.as_deref().is_some_and(|value| !valid_token(value)) {
+        return Err("token invalido: use ate 64 letras, numeros, ponto, hifen ou _".to_owned());
+    }
+    let bound = start_server(port, token.clone(), &state.binaries_dir)?;
+    remember(|settings| *settings = Settings { enabled: true, port: bound, token })?;
+    Ok(status_value())
+}
+
 #[tauri::command(async)]
 pub(crate) fn mcp_stop() -> Result<Value, String> {
-    let mut guard = lock(&SERVER);
-    let mut server = guard
-        .take()
-        .ok_or_else(|| "o servidor MCP nao esta no ar".to_owned())?;
-    let port = server.port;
+    let taken = lock(&SERVER).take();
+    let mut server = taken.ok_or_else(|| "o servidor MCP nao esta no ar".to_owned())?;
     server.stop.store(true, Ordering::SeqCst);
-    drop(guard);
     let _ = TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        &std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, server.port)),
         Duration::from_millis(250),
     );
     if let Some(handle) = server.accept_thread.take() {
         let _ = handle.join();
     }
-    Ok(json!({
-        "stopped": true,
-        "port": port,
-        "note": "o listener em 127.0.0.1 foi fechado",
-    }))
+    remember(|settings| settings.enabled = false)?;
+    Ok(status_value())
 }
 
 #[tauri::command(async)]
 pub(crate) fn mcp_status() -> Result<Value, String> {
-    Ok(status_value(None))
+    Ok(status_value())
 }
 
-/// As mesmas tools que `tools/list` devolve, para a UI mostrar a lista real.
 #[tauri::command(async)]
 pub(crate) fn mcp_list_tools() -> Result<Vec<Value>, String> {
     Ok(tool_catalog())
 }
 
-/// Returns the live MCP `(port, bearer_token)` if running, or `(DEFAULT_PORT, None)`.
-pub(crate) fn active_endpoint_config() -> (u16, Option<String>) {
-    let guard = lock(&SERVER);
-    guard
-        .as_ref()
-        .map(|server| (server.port, server.token.clone()))
-        .unwrap_or((DEFAULT_PORT, None))
+pub(crate) fn saved_endpoint(path: &Path) -> (u16, Option<String>) {
+    let saved: Settings = json_store::load(path);
+    (saved.port, saved.token)
 }
 
-/// Trecho pronto para colar na configuracao de um cliente MCP. Quando a
-/// sessao roda com token, o header Authorization ja vai embutido.
+pub(crate) fn settings_path() -> Option<PathBuf> {
+    lock(&SETTINGS).as_ref().map(|store| store.path.clone())
+}
+
+pub(crate) fn active_endpoint_config() -> (u16, Option<String>) {
+    let saved = settings();
+    lock(&SERVER)
+        .as_ref()
+        .map_or((saved.port, saved.token), |server| (server.port, server.token.clone()))
+}
+
 #[tauri::command(async)]
 pub(crate) fn mcp_config_snippet() -> Result<String, String> {
     let (port, token) = active_endpoint_config();
@@ -3222,13 +3381,12 @@ pub(crate) fn mcp_config_snippet() -> Result<String, String> {
         .map_err(|e| format!("nao foi possivel montar o trecho de configuracao: {e}"))
 }
 
-/// Estado do proxy para quem so fala MCP (paridade com a aba Proxy da UI).
 #[tauri::command(async)]
 pub(crate) fn mcp_proxy_note() -> Result<Value, String> {
     Ok(json!({
         "proxy": crate::proxy::status_json(),
         "tools": tool_catalog().len(),
-        "server": status_value(None),
+        "server": status_value(),
     }))
 }
 
@@ -3236,7 +3394,6 @@ pub(crate) fn mcp_proxy_note() -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    /// Sobe o servidor numa porta efemera e conversa com ele por TCP de verdade.
     fn with_server<F: FnOnce(u16, &Ctx, &AtomicU64)>(body: F) {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("porta efemera livre");
         let port = listener.local_addr().expect("endereco local").port();
@@ -3259,7 +3416,6 @@ mod tests {
         let _ = worker.join();
     }
 
-    /// POST cru em /mcp: devolve (cabecalhos, corpo).
     fn post(port: u16, payload: &str) -> (String, String) {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("conectar");
         stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
@@ -3295,7 +3451,7 @@ mod tests {
             let init: Value = serde_json::from_str(&body).expect("initialize devolve JSON");
             assert_eq!(init["jsonrpc"], json!("2.0"));
             assert_eq!(init["id"], json!(1));
-            assert_eq!(init["result"]["protocolVersion"], json!(PROTOCOL_VERSION));
+            assert_eq!(init["result"]["protocolVersion"], json!("2024-11-05"));
             assert_eq!(init["result"]["serverInfo"]["name"], json!("droiddock"));
 
             let (_, body) = post(port, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
@@ -3309,7 +3465,6 @@ mod tests {
                 tools.len()
             );
 
-            // Todo schema precisa ser JSON Schema de verdade, nao um placeholder.
             let allowed = ["string", "integer", "number", "boolean", "array", "object"];
             let mut names = std::collections::HashSet::new();
             for tool in tools {
@@ -3350,7 +3505,6 @@ mod tests {
                     }
                 }
             }
-            // As tools que representam recursos do app precisam existir.
             for wanted in [
                 "devices_list",
                 "avd_create",
@@ -3371,7 +3525,6 @@ mod tests {
                 assert!(names.contains(wanted), "tool ausente no catalogo: {wanted}");
             }
 
-            // Tres chamadas reais (sem depender de aparelho ligado) por HTTP.
             for (id, name) in [
                 (3, "intent_presets"),
                 (4, "proxy_status"),
@@ -3428,7 +3581,6 @@ mod tests {
     #[test]
     fn transport_handles_get_notifications_sse_and_chunked_bodies() {
         with_server(|port, _ctx, _hits| {
-            // GET devolve a descricao do endpoint, util para conferir a mao.
             let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("conectar");
             stream
                 .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
@@ -3439,12 +3591,10 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
             assert!(body.contains("\"tools\""), "{body}");
 
-            // Notificacao nao tem resposta: 202 sem corpo.
             let (head, body) = post(port, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
             assert!(head.starts_with("HTTP/1.1 202"), "{head}");
             assert!(body.is_empty(), "notificacao nao pode ter corpo: {body}");
 
-            // Corpo chunked precisa ser remontado corretamente.
             let payload = r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#;
             let (first, second) = payload.split_at(20);
             let chunked = format!(
@@ -3463,7 +3613,6 @@ mod tests {
             assert!(body.contains("\"result\""), "chunked: {body}");
             assert!(!body.contains("\"error\""), "chunked: {body}");
 
-            // Cliente que pede SSE recebe um frame `event: message`.
             let payload = r#"{"jsonrpc":"2.0","id":10,"method":"ping"}"#;
             let request = format!(
                 "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n\
@@ -3479,6 +3628,132 @@ mod tests {
             assert!(head.contains("text/event-stream"), "{head}");
             assert!(body.starts_with("event: message\ndata: "), "{body}");
         });
+    }
+
+    fn raw(port: u16, request: &str) -> (String, String) {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("conectar");
+        stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+        stream.write_all(request.as_bytes()).expect("enviar");
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).expect("ler resposta");
+        split_response(&raw)
+    }
+
+    fn ping_with(headers: &str) -> String {
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        format!(
+            "POST /mcp HTTP/1.1\r\n{headers}Content-Type: application/json\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[test]
+    fn a_web_page_cannot_drive_the_phone() {
+        with_server(|port, _ctx, hits| {
+            for origin in ["https://evil.example", "http://127.0.0.1.evil.example", "null"] {
+                let (head, _) = raw(port, &ping_with(&format!("Host: 127.0.0.1\r\nOrigin: {origin}\r\n")));
+                assert!(head.starts_with("HTTP/1.1 403"), "{origin}: {head}");
+                assert!(!head.contains("Access-Control-Allow-Origin"), "{origin}: {head}");
+            }
+            let (head, _) = raw(port, &ping_with("Host: evil.example\r\n"));
+            assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+            assert_eq!(hits.load(Ordering::Relaxed), 0);
+
+            let (head, _) = raw(port, &ping_with("Host: 127.0.0.1\r\nOrigin: http://localhost:6274\r\n"));
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            assert!(head.contains("Access-Control-Allow-Origin: http://localhost:6274"), "{head}");
+            let (head, _) = raw(port, &ping_with("Host: localhost\r\nOrigin: vscode-file://vscode-app\r\n"));
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        });
+    }
+
+    #[test]
+    fn the_transport_follows_the_negotiated_revision() {
+        with_server(|port, _ctx, _hits| {
+            let version = |requested: &str| {
+                let (_, body) = post(
+                    port,
+                    &format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"{requested}"}}}}"#
+                    ),
+                );
+                let value: Value = serde_json::from_str(&body).expect("JSON");
+                value["result"]["protocolVersion"].as_str().unwrap_or_default().to_owned()
+            };
+            assert_eq!(version("2025-06-18"), "2025-06-18");
+            assert_eq!(version("2099-01-01"), PROTOCOL_VERSIONS[0]);
+
+            let (head, _) = raw(port, "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n");
+            assert!(head.starts_with("HTTP/1.1 405"), "{head}");
+            assert!(head.contains("Allow: POST"), "{head}");
+            let (head, _) = raw(port, &ping_with("Host: 127.0.0.1\r\nMCP-Protocol-Version: 2099-01-01\r\n"));
+            assert!(head.starts_with("HTTP/1.1 400"), "{head}");
+            let (head, _) = raw(
+                port,
+                &ping_with("Host: 127.0.0.1\r\nMCP-Protocol-Version: 2025-11-25\r\nAccept: application/json, text/event-stream\r\n"),
+            );
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            assert!(head.contains("application/json"), "{head}");
+        });
+    }
+
+    #[test]
+    fn an_occupied_port_moves_the_server_to_the_next_free_one() {
+        let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("porta livre");
+        let port = occupied.local_addr().unwrap().port();
+        if port > u16::MAX - PORT_SEARCH {
+            return;
+        }
+        let bound = bind_near(port).expect("porta vizinha").local_addr().unwrap().port();
+        assert!(bound > port && bound <= port + PORT_SEARCH, "{port} -> {bound}");
+    }
+
+    #[test]
+    fn an_omitted_serial_is_only_accepted_when_there_is_no_doubt() {
+        let online = |rows: &[(&str, &str)]| -> Vec<(String, String)> {
+            rows.iter().map(|(serial, identity)| ((*serial).to_owned(), (*identity).to_owned())).collect()
+        };
+        assert!(sole_device(&[]).is_err());
+        assert_eq!(sole_device(&online(&[("R3C", "R3C")])), Ok("R3C".to_owned()));
+        assert_eq!(sole_device(&online(&[("R3C", "R3C"), ("192.168.0.9:1", "R3C")])), Ok("R3C".to_owned()));
+        let doubt = sole_device(&online(&[("R3C", "R3C"), ("emulator-5554", "emulator-5554")])).unwrap_err();
+        assert!(doubt.contains("R3C") && doubt.contains("emulator-5554"), "{doubt}");
+    }
+
+    #[test]
+    fn typed_text_is_quoted_for_the_shell() {
+        assert_eq!(input_text_command("oi mundo").unwrap(), "input text 'oi%smundo'");
+        assert!(input_text_command("a; rm -rf /").unwrap().starts_with("input text '"));
+        assert!(input_text_command("ação").is_err());
+        assert!(input_text_command("a\nb").is_err());
+    }
+
+    #[test]
+    fn elements_are_found_by_text_description_or_id() {
+        let xml = r#"<hierarchy><node text="Entrar" content-desc="" resource-id="app:id/login" class="Button" clickable="true" bounds="[0,0][100,50]"/><node text="" content-desc="Menu" resource-id="" class="View" clickable="false" bounds="[10,10][30,30]"/></hierarchy>"#;
+        let by_id = xml_matches(xml, "LOGIN");
+        assert_eq!(by_id.len(), 1);
+        assert_eq!(by_id[0]["center"], json!({"x": 50, "y": 25}));
+        assert_eq!(xml_matches(xml, "menu")[0]["contentDesc"], json!("Menu"));
+        assert!(xml_matches(xml, "ausente").is_empty());
+    }
+
+    #[test]
+    fn the_bundled_skill_only_names_tools_that_exist() {
+        let named = crate::mcp_agents::DROIDDOCK_SKILL_MD
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|token| token.contains('_') && token.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'));
+        let mut checked = 0;
+        for token in named {
+            let known = TOOLS.iter().any(|(name, _, _)| *name == token)
+                || HARDWARE_BUTTONS.iter().any(|(name, _)| *name == token);
+            assert!(known, "a skill cita '{token}', que nao existe");
+            checked += 1;
+        }
+        assert!(checked > 30, "{checked}");
     }
 
     #[test]

@@ -1,42 +1,46 @@
-/* Live workspace section: interactive 60 FPS `<canvas>` PhoneStage in the
-   centre column + 5-tab right rail (Controls, Mirror, Input, Window, Replay)
-   + inspector quick jumps under the rail. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import {
   Accessibility, Activity, AppWindow, ArrowLeft, Bell, Camera, Car, ChevronRight, Crosshair, ExternalLink,
-  Gauge, Home, Network, Package, Pin, PinOff, Play, Power, RefreshCw, RotateCw, Save, ScrollText, Sparkles,
+  Gauge, Home, Network, Package, Pin, PinOff, Power, RefreshCw, RotateCw, Save, ScrollText, Sparkles,
   SquareArrowOutUpRight, Video, Volume1, Volume2
 } from 'lucide-react';
 import type { IconType } from '../components/shell';
 import { Field, Kv, Range, SegmentedControl, Select, StatefulButton, Switch, bytes } from '../components/kit';
-import { PhoneStage } from '../components/stage';
+import { AddPhoneMenu } from '../components/addphone';
+import { PhoneDeck } from '../components/phonedeck';
 import { api } from '../lib/api';
 import {
   AUTO_MAX_SIZE, encodedSize, fitMaxSize, FLOAT_CORNERS, FLOAT_OPACITIES, FLOAT_SCALES,
   floatGeometry, fpsChoices, GAMEPAD_MODES, INPUT_MODES, MOUSE_BINDS,
   qualityChoices, RENDER_DRIVERS, RENDER_FITS, REPLAY_SEGMENT_SECONDS, REPLAY_SECONDS,
-  SHORTCUTS, screenAspect, useDeviceGeometry, useMirrorBounds
+  SHORTCUTS, useDeviceGeometry, useMirrorBounds
 } from '../lib/mirror';
 import {
   geoFix, setAirplaneMode, setBatteryLevel, setBatterySaver, setBluetooth,
   setCharging, setLocation, setMobileData, setWifi
 } from '../lib/devstate';
 import { useT } from '../lib/i18n';
+import { addablePhones, deckIdentities } from '../lib/sessions';
 import type {
-  BatteryState, ConnectivityState, FloatCorner, FloatGeometry, LaunchedSession, MirrorOptions,
-  MirrorStreamInfo, MirrorTelemetry, Page, ReplayClip, ReplayStatus, ViewProps
+  BatteryState, ConnectivityState, Device, FloatCorner, FloatGeometry, LaunchedSession, MirrorOptions,
+  MirrorSession, Page, ReplayClip, ReplayStatus, ViewProps
 } from '../lib/types';
 import '../styles/live.css';
 
-/* ------------------------------------------------------------------ live */
+const MAX_PANES = 4;
 
 export type LiveProps = ViewProps & {
   mirrorRef: RefObject<HTMLDivElement | null>;
-  canvasStream?: MirrorStreamInfo | null;
+  devices: Device[];
+  identity: string;
+  sessions: MirrorSession[];
+  starting: ReadonlySet<string>;
+  onSelectDevice: (serial: string) => void;
+  onAddDevice: (serial: string) => void;
+  onStopSession: (session: MirrorSession) => void;
+  onPairWifi: () => void;
   recording: boolean;
-  recordPath: string;
   actions: string[];
   onToggleMirror: () => void;
   onScreenshot: () => Promise<unknown> | void;
@@ -60,8 +64,6 @@ export type LiveProps = ViewProps & {
   onReplaySave: () => Promise<unknown> | void;
 };
 
-/** Visual groups inside the hardware key strip: navigation, power, volume,
-    then notifications. */
 const KEY_GROUPS: Record<string, string> = {
   back: 'nav',
   home: 'nav',
@@ -84,7 +86,6 @@ const KEY_ICONS: Record<string, IconType> = {
   notifications: Bell
 };
 
-/** Consolidated 5-tab right rail (no 2-row tab wrap). */
 type LiveTab = 'controls' | 'mirror' | 'input' | 'window' | 'replay';
 
 const QUICK_JUMPS: { page: Page; label: string; icon: IconType }[] = [
@@ -99,8 +100,7 @@ export function LiveView(props: LiveProps) {
   const isActive = props.isActive !== false;
   const [battery, setBattery] = useState<BatteryState | null>(null);
   const [net, setNet] = useState<ConnectivityState | null>(null);
-  const [fps, setFps] = useState(0);
-  const [renderer, setRenderer] = useState('');
+  const [fpsById, setFpsById] = useState<Record<string, number>>({});
   const [replay, setReplay] = useState<ReplayStatus | null>(props.replay);
   const [deepLink, setDeepLink] = useState('app://');
   const [busy, setBusy] = useState('');
@@ -110,55 +110,37 @@ export function LiveView(props: LiveProps) {
   const [lat, setLat] = useState('0');
   const [lon, setLon] = useState('0');
 
-  const geometry = useDeviceGeometry(props.serial, props.mirroring);
-  const mirrorMode = props.canvasStream?.wsUrl ? props.canvasStream.mode : 'embedded-hwnd';
-  useMirrorBounds(props.mirrorRef, props.mirroring, isActive, mirrorMode);
+  const geometry = useDeviceGeometry(props.serial);
+  const active = props.sessions.find((session) => session.identity === props.identity) ?? null;
+  const native = props.sessions.find((session) => !session.wsUrl) ?? null;
+  const anchor = native?.identity ?? props.identity;
+  useMirrorBounds(props.mirrorRef, Boolean(native) && !props.options.floating, isActive, anchor);
 
   const [frame, setFrame] = useState({ width: 0, height: 0 });
-  useEffect(() => {
-    if (!isActive) return;
-    let observer: ResizeObserver | null = null;
-    let timer = 0;
-    let tries = 0;
-    let observed: HTMLDivElement | null = null;
+  const paneKey = props.sessions.map((session) => session.identity).join(' ');
+  useLayoutEffect(() => {
+    const element = props.mirrorRef.current;
+    if (!element) return;
     const measure = () => {
-      const element = props.mirrorRef.current;
-      if (!element) return false;
       const rect = element.getBoundingClientRect();
       setFrame((current) =>
         current.width === rect.width && current.height === rect.height
           ? current
           : { width: rect.width, height: rect.height }
       );
-      if (element !== observed) {
-        if (observer) observer.disconnect();
-        observed = element;
-        observer = new ResizeObserver(measure);
-        observer.observe(element);
-      }
-      return true;
     };
-    const attach = () => {
-      if (measure()) return;
-      if (tries < 40) {
-        tries += 1;
-        timer = window.setTimeout(attach, 250);
-      }
-    };
-    const rearm = () => {
-      if (timer) window.clearTimeout(timer);
-      timer = 0;
-      tries = 0;
-      attach();
-    };
-    attach();
-    window.addEventListener('resize', rearm);
-    return () => {
-      window.removeEventListener('resize', rearm);
-      if (timer) window.clearTimeout(timer);
-      if (observer) observer.disconnect();
-    };
-  }, [props.mirrorRef, isActive]);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [props.mirrorRef, anchor, paneKey]);
+
+  const fps = active ? (active.wsUrl ? (fpsById[active.id] ?? 0) : active.fps) : 0;
+  const renderer = !active
+    ? ''
+    : active.mode === 'scrcpy-h264'
+      ? 'webcodecs-h264'
+      : active.mode.replace(/^scrcpy-/, '');
 
   const requested = props.options.maxSize;
   const launched = props.launched;
@@ -193,7 +175,6 @@ export function LiveView(props: LiveProps) {
   const serialRef = useRef(serial);
   serialRef.current = serial;
 
-  /* Single compound `live_telemetry` read (replaces 8 separate adb spawns!). */
   const refresh = useCallback(async () => {
     if (!serial) {
       setBattery(null);
@@ -208,8 +189,6 @@ export function LiveView(props: LiveProps) {
     }
   }, [serial]);
 
-  /* Strictly gate telemetry polling to `tab === 'controls' && isActive` with
-     an in-flight-guarded timeout loop so mirroring experiences zero contention. */
   useEffect(() => {
     if (!serial) {
       setBattery(null);
@@ -241,51 +220,6 @@ export function LiveView(props: LiveProps) {
   useEffect(() => {
     if (battery && Date.now() - levelEditAt.current > 6000) setLevel(battery.level);
   }, [battery]);
-
-  /* Event-driven FPS & renderer updates (`mirror-telemetry` + worker FPS),
-     completely eliminates the 1000ms `mirror_fps`/`mirror_renderer` poll! */
-  useEffect(() => {
-    if (!serial || !props.mirroring) {
-      setFps(0);
-      setRenderer('');
-      return;
-    }
-
-    if (props.canvasStream?.mode === 'emulator-grpc') {
-      setRenderer('emulator-grpc-d3d11');
-    } else if (props.canvasStream?.mode === 'scrcpy-h264') {
-      setRenderer('webcodecs-h264');
-    }
-
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
-
-    void Promise.all([api.mirrorFps().catch(() => null), api.mirrorRenderer().catch(() => null)]).then(
-      ([initialFps, initialRenderer]) => {
-        if (disposed) return;
-        if (typeof initialFps === 'number' && initialFps > 0) setFps(initialFps);
-        if (typeof initialRenderer === 'string' && initialRenderer) setRenderer(initialRenderer);
-      }
-    );
-
-    void listen<MirrorTelemetry>('mirror-telemetry', (event) => {
-      if (disposed || !event.payload) return;
-      if (typeof event.payload.fps === 'number') setFps(event.payload.fps);
-      if (typeof event.payload.renderer === 'string' && event.payload.renderer) {
-        setRenderer(event.payload.renderer);
-      }
-    })
-      .then((stop) => {
-        if (disposed) stop();
-        else unlisten = stop;
-      })
-      .catch(() => {});
-
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [serial, props.mirroring, props.canvasStream?.mode]);
 
   useEffect(() => {
     if (!props.replay?.running || !isActive) return;
@@ -333,6 +267,9 @@ export function LiveView(props: LiveProps) {
     void apply(`geo fix ${lat} ${lon}`, () => geoFix(props.serial, latNum, lonNum));
   };
 
+  const mirrored = props.sessions.length > 0 || props.starting.size > 0;
+  const deck = deckIdentities(props.sessions, props.starting, props.identity);
+
   return (
     <div className="lv-live">
       <div className="lv-main">
@@ -370,8 +307,14 @@ export function LiveView(props: LiveProps) {
               <SquareArrowOutUpRight size={14} /> {t('Pop Out')}
             </button>
           </div>
-          {props.recordPath ? <span className="lv-record-path mono">{props.recordPath}</span> : null}
           <div className="lv-action-end">
+            {mirrored && deck.length < MAX_PANES ? (
+              <AddPhoneMenu
+                phones={addablePhones(props.devices, deck)}
+                onAdd={props.onAddDevice}
+                onPair={props.onPairWifi}
+              />
+            ) : null}
             <button
               type="button"
               className={props.mirroring ? 'emu-btn' : 'emu-btn primary'}
@@ -384,38 +327,27 @@ export function LiveView(props: LiveProps) {
             <button type="button" className="emu-btn ghost" onClick={props.onRetryMirror} disabled={!props.serial}>
               <RefreshCw size={13} /> {t('Restart')}
             </button>
-            <span className="lv-fps" data-live={props.mirroring ? 'true' : undefined}>
-              <Gauge size={14} aria-hidden="true" />
-              {props.mirroring ? `${fps} FPS` : t('idle')}
-            </span>
           </div>
         </div>
 
-        <div className="lv-stage">
-          <PhoneStage
-            viewportRef={props.mirrorRef}
-            aspect={screenAspect(geometry)}
-            frame
-            running={props.mirroring}
-            stream={props.canvasStream}
-            control={props.options.control}
-            onStreamFps={(workerFps) => setFps(workerFps)}
-            onStreamError={(message) => props.notify('error', message)}
-            placeholder="DroidDock"
-            hint={
-              props.serial
-                ? t('Start mirroring to see the device screen.')
-                : t('Select a device and start mirroring.')
-            }
-            action={
-              props.serial && !props.mirroring ? (
-                <button type="button" className="emu-btn primary" onClick={props.onToggleMirror}>
-                  <Play size={14} /> {t('Start mirror')}
-                </button>
-              ) : null
-            }
-          />
-        </div>
+        <PhoneDeck
+          devices={props.devices}
+          serial={props.serial}
+          identity={props.identity}
+          sessions={props.sessions}
+          starting={props.starting}
+          viewportRef={props.mirrorRef}
+          anchor={anchor}
+          geometry={geometry}
+          control={props.options.control}
+          floating={props.options.floating}
+          fpsById={fpsById}
+          onFps={(id, value) => setFpsById((current) => (current[id] === value ? current : { ...current, [id]: value }))}
+          onStreamError={(message) => props.notify('error', message)}
+          onSelectDevice={props.onSelectDevice}
+          onStartMirror={props.onToggleMirror}
+          onStopSession={props.onStopSession}
+        />
 
         <div className="lv-keysbar">
           <div className="lv-keys" role="toolbar" aria-label={t('Hardware keys')}>
@@ -609,7 +541,7 @@ export function LiveView(props: LiveProps) {
                 </button>
               </section>
 
-              {busy ? <p className="lv-note">{t('applying: {label}…', { label: busy })}</p> : null}
+              {busy ? <p className="lv-note">{t('applying {label}…', { label: busy })}</p> : null}
             </>
           ) : null}
 
@@ -663,15 +595,15 @@ export function LiveView(props: LiveProps) {
                     [t('Stream'), encoded || '-'],
                     [t('Window'), windowSize],
                     ['FPS', props.mirroring ? String(fps) : t('stopped')],
-                    [t('Renderer'), props.mirroring ? (renderer || t('waiting…')) : '-']
+                    [t('Renderer'), active ? (renderer || t('waiting…')) : '-']
                   ]}
                 />
                 <p className="lv-note">
-                  {props.canvasStream?.wsUrl
+                  {active?.wsUrl
                     ? t('Streaming directly into the hardware-accelerated canvas pipeline.')
                     : props.options.renderDriver === 'auto'
                       ? t('In "Auto" SDL3 picks the driver. The Renderer field shows the active one.')
-                      : t('"{driver}" is only a suggestion to SDL3; Renderer shows the active one.', {
+                      : t('"{driver}" is only a suggestion to SDL3. Renderer shows the active one.', {
                           driver: props.options.renderDriver
                         })}
                 </p>
@@ -740,7 +672,7 @@ export function LiveView(props: LiveProps) {
                 label={t('Floating mode')}
                 hint={
                   props.options.floating
-                    ? t('detached window: --always-on-top --window-borderless')
+                    ? t('detached window (--always-on-top --window-borderless)')
                     : t('embedded in the DroidDock frame (default)')
                 }
                 on={props.options.floating}
@@ -788,7 +720,7 @@ export function LiveView(props: LiveProps) {
               />
               {props.floatNote ? <p className="lv-note">{props.floatNote}</p> : null}
               <p className="lv-note">
-                {t('Toggling floating mode restarts the session; position, size and opacity apply instantly.')}
+                {t('Toggling floating mode restarts the session. Position, size and opacity apply instantly.')}
               </p>
             </section>
           ) : null}

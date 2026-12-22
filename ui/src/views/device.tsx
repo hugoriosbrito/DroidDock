@@ -1,7 +1,3 @@
-/* Device tabs: Files & data, Network, Snapshots, and Controls. Every value shown
-   here is read from the device through adb/emu at the moment the view renders;
-   when a reading is impossible the view says so instead of filling the gap. */
-
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
@@ -32,8 +28,6 @@ import type {
   ProxyCaResult, ProxyRequest, ProxyRequestSummary, ProxyStatus, SensorState, ViewProps
 } from '../lib/types';
 
-/* ------------------------------------------------------------- utilities */
-
 type Busy = string;
 
 function basename(path: string): string {
@@ -50,7 +44,6 @@ function httpClass(status: number | null | undefined): 'ok' | 'redirect' | 'warn
   return 'danger';
 }
 
-/** Path part of a URL for readable table cells (host is shown separately). */
 function urlPath(url: string): string {
   const match = url.match(/^[a-z]+:\/\/[^/]+(\/.*)?$/i);
   return match ? match[1] || '/' : url;
@@ -63,7 +56,6 @@ function parentOf(path: string): string {
   return parts.join('/') || '/';
 }
 
-/** Pure-CSS middle truncation keeping 100% of the full string in the DOM. */
 function MiddleTruncate(props: { value: string; tailChars?: number }) {
   const tail = props.tailChars ?? 10;
   if (props.value.length <= tail + 14) {
@@ -84,8 +76,6 @@ function MiddleTruncate(props: { value: string; tailChars?: number }) {
   );
 }
 
-/* ---------------------------------------------------------- Files & data */
-
 export type FilesProps = ViewProps & { onAction: (text: string) => void };
 
 export function FilesView(props: FilesProps) {
@@ -105,8 +95,6 @@ export function FilesView(props: FilesProps) {
 
   const serial = props.serial;
 
-  /** Backend answers `...Arquivo local: <path>\nSHA-256...`; keep the path so
-   *  the UI can reveal it instead of leaving the user guessing where it went. */
   const extractLocalPath = (out: string): string => {
     const match = out.match(/(?:Arquivo local|Local file):\s*(.+)/i);
     return (match?.[1] ?? '').split('\n')[0].trim();
@@ -439,7 +427,7 @@ export function FilesView(props: FilesProps) {
           {lastPulled ? (
             <Toolbar>
               <span className="mono vw-row-flex" data-tip={lastPulled} style={{ minWidth: 0, maxWidth: '100%' }}>
-                <MiddleTruncate value={t('Last file: {path}', { path: lastPulled })} tailChars={18} />
+                <MiddleTruncate value={t('Last file {path}', { path: lastPulled })} tailChars={18} />
               </span>
               <button
                 type="button"
@@ -463,8 +451,6 @@ export function FilesView(props: FilesProps) {
     </div>
   );
 }
-
-/* --------------------------------------------------------------- Network */
 
 export type NetworkProps = ViewProps & { onAction: (text: string) => void };
 
@@ -556,7 +542,6 @@ export function NetworkView(props: NetworkProps) {
     }
   }, [resetCaptureStore]);
 
-  /* Guarded setTimeout loop that pauses automatically when `props.isActive === false`. */
   useEffect(() => {
     if (!isActive) return;
     let cancelled = false;
@@ -574,7 +559,6 @@ export function NetworkView(props: NetworkProps) {
     };
   }, [isActive, refresh]);
 
-  /* Fetch full headers/bodies + cURL on demand ONLY for the selected row! */
   useEffect(() => {
     setCurl('');
     if (selected === null) {
@@ -737,7 +721,7 @@ export function NetworkView(props: NetworkProps) {
                 }}
                 options={[
                   { value: '', label: t('choose…') },
-                  { value: `10.0.2.2:${status?.port ?? port}`, label: t('emulator → {addr}', { addr: `10.0.2.2:${status?.port ?? port}` }) },
+                  { value: `10.0.2.2:${status?.port ?? port}`, label: t('emulator at {addr}', { addr: `10.0.2.2:${status?.port ?? port}` }) },
                   { value: `127.0.0.1:${status?.port ?? port}`, label: `127.0.0.1:${status?.port ?? port}` },
                   { value: ':0', label: t('remove proxy') }
                 ]}
@@ -1036,8 +1020,6 @@ export function NetworkView(props: NetworkProps) {
   );
 }
 
-/* ------------------------------------------------------------- Snapshots */
-
 export type SnapshotsProps = ViewProps & { onAction: (text: string) => void };
 
 export function SnapshotsView(props: SnapshotsProps) {
@@ -1180,8 +1162,6 @@ export function SnapshotsView(props: SnapshotsProps) {
   );
 }
 
-/* --------------------------------------------------------------- Controls */
-
 export type ControlsProps = ViewProps & { onAction: (text: string) => void };
 
 type OutputLine = { label: string; text: string };
@@ -1209,7 +1189,6 @@ function writeSavedLocations(list: SavedLocation[]): void {
   try {
     window.localStorage.setItem(SAVED_KEY, JSON.stringify(list));
   } catch {
-    /* storage full or disabled */
   }
 }
 
@@ -1273,7 +1252,7 @@ export function ControlsView(props: ControlsProps) {
     let alive = true;
     void api.deviceKind(serial).then((kind) => {
       if (alive) setIsEmu(kind.isEmulator);
-    }).catch(() => { /* keep prefix guess */ });
+    }).catch(() => { });
     return () => {
       alive = false;
     };
@@ -1661,7 +1640,7 @@ export function ControlsView(props: ControlsProps) {
 
         <Panel title={t('Location')} icon={<MapPin size={15} />}>
           {isEmu === false ? (
-            <p className="vw-note">{t('geo fix is emulator-console only. On a physical phone, mock location needs a mock-location app; the button below stays disabled.')}</p>
+            <p className="vw-note">{t('geo fix is emulator-console only. On a physical phone, mock location needs a mock-location app, so the button below stays disabled.')}</p>
           ) : null}
           <div className="vw-chips">
             {LOCATION_PRESETS.map((entry) => (
@@ -1821,8 +1800,8 @@ export function ControlsView(props: ControlsProps) {
           </div>
           <small className="vw-note">
             {isEmu === false
-              ? t('Physical phone: Dial opens the dialer, Call starts a real ACTION_CALL, SMS opens the messaging app with the text ready (sending stays manual).')
-              : t('Emulator: incoming-call simulation via gsm call; SMS via SENDTO works on both.')}
+              ? t('On a physical phone, Dial opens the dialer, Call starts a real ACTION_CALL and SMS opens the messaging app with the text ready (sending stays manual).')
+              : t('On an emulator, gsm call simulates an incoming call. SMS via SENDTO works on both.')}
           </small>
         </Panel>
       </div>

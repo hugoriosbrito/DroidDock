@@ -1,28 +1,45 @@
-//! Native Rust ADB Smart-Socket Client (`127.0.0.1:5037`).
-//!
-//! Speaks the ADB server TCP wire protocol directly (`{:04x}<payload>` -> `OKAY`
-//! or `FAIL` + 4-hex error length) so device shell commands, binary `exec:`
-//! streams (`screencap -p`), and real-time `host:track-devices-l` notifications
-//! run in ~2–5 ms without `CreateProcessW("adb.exe")` or `%TEMP%` files.
-
 use crate::Device;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::watch;
 
-const ADB_HOST_PORT: u16 = 5037;
+const DEFAULT_ADB_PORT: u16 = 5037;
+const TRACKER_RETRY: Duration = Duration::from_millis(600);
+const TRACKER_REPLY: Duration = Duration::from_secs(4);
+const SILENT_REPLIES_BEFORE_RESTART: u32 = 3;
 const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 const START_COOLDOWN: Duration = Duration::from_secs(4);
 
 static ADB_EXE_PATH: OnceLock<PathBuf> = OnceLock::new();
 static LAST_SERVER_START: Mutex<Option<Instant>> = Mutex::new(None);
+static DEVICE_TABLE: OnceLock<watch::Sender<DeviceTable>> = OnceLock::new();
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct DeviceTable {
+    pub tracking: bool,
+    pub devices: Vec<Device>,
+}
+
+impl DeviceTable {
+    pub(crate) fn is_online(&self, serial: &str) -> bool {
+        self.devices.iter().any(|d| d.serial == serial && d.state == "device")
+    }
+}
+
+fn device_table_sender() -> &'static watch::Sender<DeviceTable> {
+    DEVICE_TABLE.get_or_init(|| watch::channel(DeviceTable::default()).0)
+}
+
+pub(crate) fn watch_devices() -> watch::Receiver<DeviceTable> {
+    device_table_sender().subscribe()
+}
 
 pub(crate) fn init_adb_path(path: PathBuf) {
     let _ = ADB_EXE_PATH.set(path);
@@ -45,8 +62,21 @@ fn resolve_adb_exe() -> Option<PathBuf> {
     None
 }
 
+fn parse_adb_port(value: Option<&str>) -> u16 {
+    value
+        .and_then(|raw| raw.trim().parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .unwrap_or(DEFAULT_ADB_PORT)
+}
+
+/// https://developer.android.com/tools/variables#adb
+pub(crate) fn adb_port() -> u16 {
+    static PORT: OnceLock<u16> = OnceLock::new();
+    *PORT.get_or_init(|| parse_adb_port(std::env::var("ANDROID_ADB_SERVER_PORT").ok().as_deref()))
+}
+
 fn adb_addr() -> SocketAddr {
-    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, ADB_HOST_PORT))
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, adb_port()))
 }
 
 #[cfg(target_os = "windows")]
@@ -58,8 +88,6 @@ fn apply_no_window(cmd: &mut Command) {
 #[cfg(not(target_os = "windows"))]
 fn apply_no_window(_cmd: &mut Command) {}
 
-/// Starts the ADB server (`adb start-server`) at most once per cooldown window
-/// when `127.0.0.1:5037` refuses a connection.
 fn try_start_adb_server() {
     if let Ok(mut guard) = LAST_SERVER_START.lock() {
         if let Some(prev) = *guard {
@@ -99,7 +127,6 @@ fn try_start_adb_server() {
     }
 }
 
-/// Encodes an ADB smart-socket request frame: 4 lowercase hex length digits + UTF-8 payload.
 pub(crate) fn encode_packet(payload: &str) -> Result<Vec<u8>, String> {
     let bytes = payload.as_bytes();
     if bytes.len() > 0xffff {
@@ -220,7 +247,6 @@ pub(crate) fn read_length_prefixed_sync(stream: &mut TcpStream) -> Result<String
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Runs a `host:*` query against `127.0.0.1:5037` (e.g. `"host:devices-l"`, `"host:version"`).
 pub(crate) fn host_query(service: &str, timeout: Duration) -> Result<String, String> {
     host_query_at(adb_addr(), service, timeout, true)
 }
@@ -236,8 +262,16 @@ fn host_query_at(
     read_length_prefixed_sync(&mut stream)
 }
 
-/// Parses both `adb devices -l` CLI output (with `"List of devices attached"` header)
-/// and raw `host:devices-l` / `host:track-devices-l` smart-socket payloads.
+pub(crate) fn transport_of(serial: &str) -> &'static str {
+    if serial.starts_with("emulator-") {
+        "Emulator"
+    } else if serial.contains(':') || serial.contains("._adb") {
+        "Wi-Fi"
+    } else {
+        "USB"
+    }
+}
+
 pub(crate) fn parse_device_lines(raw: &str) -> Vec<Device> {
     raw.lines()
         .filter_map(|line| {
@@ -259,7 +293,6 @@ pub(crate) fn parse_device_lines(raw: &str) -> Vec<Device> {
                     props.insert(key, value);
                 }
             }
-            let is_wifi = cols[0].contains(':');
             Some(Device {
                 serial: cols[0].to_owned(),
                 state: cols[1].to_owned(),
@@ -267,22 +300,13 @@ pub(crate) fn parse_device_lines(raw: &str) -> Vec<Device> {
                     .get("model")
                     .map(|v| v.replace('_', " "))
                     .unwrap_or_else(|| "Android device".to_owned()),
-                transport: if is_wifi {
-                    "Wi-Fi".to_owned()
-                } else {
-                    "USB".to_owned()
-                },
+                transport: transport_of(cols[0]).to_owned(),
+                identity: None,
             })
         })
         .collect()
 }
 
-pub(crate) fn list_devices_fast(timeout: Duration) -> Result<Vec<Device>, String> {
-    let raw = host_query("host:devices-l", timeout)?;
-    Ok(parse_device_lines(&raw))
-}
-
-/// Executes a binary service (`exec:...` or `shell:...`) on `serial` over ADB smart-socket.
 pub(crate) fn exec_bytes(serial: &str, service: &str, timeout_ms: u64) -> Result<Vec<u8>, String> {
     exec_bytes_at(adb_addr(), serial, service, timeout_ms, true)
 }
@@ -339,7 +363,6 @@ fn exec_bytes_at(
     Ok(out)
 }
 
-/// Executes an on-device shell command via `host:transport:<serial>` + `shell:<cmd>`.
 pub(crate) fn exec_shell(serial: &str, cmd: &str, timeout_ms: u64) -> Result<String, String> {
     let bytes = exec_bytes(serial, &format!("shell:{cmd}"), timeout_ms)?;
     let text = String::from_utf8_lossy(&bytes);
@@ -349,10 +372,6 @@ pub(crate) fn exec_shell(serial: &str, cmd: &str, timeout_ms: u64) -> Result<Str
         Ok(text.trim().to_owned())
     }
 }
-
-// ---------------------------------------------------------------------------
-// Async Smart-Socket Helpers (used by `mirror_stream` on Tokio)
-// ---------------------------------------------------------------------------
 
 async fn connect_async(timeout: Duration) -> Result<tokio::net::TcpStream, String> {
     let addr = adb_addr();
@@ -476,62 +495,85 @@ pub(crate) async fn exec_shell_async(
     }
 }
 
-/// Opens a persistent streaming `shell:<cmd>` socket on `serial` (used to host
-/// `scrcpy-server` without spawning `adb.exe`). Dropping the returned stream
-/// sends EOF/HUP to the remote process.
-pub(crate) async fn open_shell_stream(
+pub(crate) async fn open_device_stream(
     serial: &str,
-    cmd: &str,
+    service: &str,
 ) -> Result<tokio::net::TcpStream, String> {
     let timeout = Duration::from_secs(6);
     tokio::time::timeout(timeout, async {
         let mut stream = connect_async(timeout).await?;
         send_request_async(&mut stream, &format!("host:transport:{serial}")).await?;
-        send_request_async(&mut stream, &format!("shell:{cmd}")).await?;
+        send_request_async(&mut stream, service).await?;
         Ok(stream)
     })
     .await
-    .map_err(|_| format!("timeout abrindo shell stream em {serial}"))?
+    .map_err(|_| format!("timeout abrindo '{service}' em {serial}"))?
 }
 
-/// Persistent `host:track-devices-l` watcher. Emits `"devices-changed"` (`Vec<Device>`)
-/// immediately whenever a USB/Wi-Fi device or emulator connects, boots, or disconnects.
-pub(crate) fn spawn_device_tracker(app: AppHandle) {
-    thread::spawn(move || {
-        let mut last_devices: Option<Vec<Device>> = None;
+fn publish_devices(next: DeviceTable) {
+    device_table_sender().send_if_modified(|current| {
+        let changed = *current != next;
+        if changed {
+            *current = next;
+        }
+        changed
+    });
+}
+
+fn end_process_listening_on(port: u16) {
+    let mut cmd = Command::new("netstat");
+    cmd.args(["-ano", "-p", "TCP"]);
+    apply_no_window(&mut cmd);
+    let Ok(out) = cmd.output() else { return };
+    let suffix = format!(":{port}");
+    let table = String::from_utf8_lossy(&out.stdout);
+    let owner = table.lines().find_map(|line| {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        (cols.len() == 5 && cols[3] == "LISTENING" && cols[1].ends_with(&suffix)).then(|| cols[4].to_owned())
+    });
+    let Some(pid) = owner else { return };
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/F", "/PID", &pid]).stdout(Stdio::null()).stderr(Stdio::null());
+    apply_no_window(&mut cmd);
+    let _ = cmd.status();
+}
+
+fn track_devices() -> Result<(), TrackingEnd> {
+    let mut stream =
+        connect_sync_at(adb_addr(), TRACKER_REPLY, true).map_err(|_| TrackingEnd::Unreachable)?;
+    send_request_sync(&mut stream, "host:track-devices-l").map_err(|_| TrackingEnd::Silent)?;
+    let first = read_length_prefixed_sync(&mut stream).map_err(|_| TrackingEnd::Silent)?;
+    publish_devices(DeviceTable { tracking: true, devices: parse_device_lines(&first) });
+    stream.set_read_timeout(None).map_err(|_| TrackingEnd::Unreachable)?;
+    while let Ok(raw) = read_length_prefixed_sync(&mut stream) {
+        publish_devices(DeviceTable { tracking: true, devices: parse_device_lines(&raw) });
+    }
+    Ok(())
+}
+
+enum TrackingEnd {
+    Unreachable,
+    Silent,
+}
+
+pub(crate) fn spawn_device_tracker() {
+    thread::spawn(|| {
+        let mut silent = 0u32;
         loop {
-            let connect = connect_sync_at(adb_addr(), Duration::from_secs(4), true);
-            let mut stream = match connect {
-                Ok(s) => s,
-                Err(_) => {
-                    thread::sleep(Duration::from_secs(3));
-                    continue;
-                }
+            silent = match track_devices() {
+                Err(TrackingEnd::Silent) => silent + 1,
+                Ok(()) | Err(TrackingEnd::Unreachable) => 0,
             };
-            if send_request_sync(&mut stream, "host:track-devices-l").is_err() {
-                thread::sleep(Duration::from_secs(2));
-                continue;
+            publish_devices(DeviceTable::default());
+            if silent >= SILENT_REPLIES_BEFORE_RESTART {
+                end_process_listening_on(adb_port());
+                silent = 0;
             }
-            // `track-devices-l` blocks until the device list changes, so clear read timeout.
-            let _ = stream.set_read_timeout(None);
-            loop {
-                match read_length_prefixed_sync(&mut stream) {
-                    Ok(raw) => {
-                        let devices = parse_device_lines(&raw);
-                        if last_devices.as_ref() != Some(&devices) {
-                            last_devices = Some(devices.clone());
-                            let _ = app.emit("devices-changed", &devices);
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-            thread::sleep(Duration::from_millis(1200));
+            thread::sleep(TRACKER_RETRY);
         }
     });
 }
 
-/// Fast zero-Base64 screenshot command returning raw PNG bytes (`ArrayBuffer` in JS).
 #[tauri::command(async)]
 pub(crate) fn screen_png(serial: String) -> Result<tauri::ipc::Response, String> {
     let bytes = exec_bytes(&serial, "exec:screencap -p", 12_000)?;
@@ -545,11 +587,6 @@ pub(crate) fn screen_png(serial: String) -> Result<tauri::ipc::Response, String>
         ));
     }
     Ok(tauri::ipc::Response::new(bytes))
-}
-
-#[allow(dead_code)]
-pub(crate) fn adb_exe_exists(dir: &Path) -> bool {
-    dir.join("adb.exe").exists()
 }
 
 #[cfg(test)]
@@ -576,7 +613,7 @@ mod tests {
         assert_eq!(from_cli[0].serial, "emulator-5554");
         assert_eq!(from_cli[0].state, "device");
         assert_eq!(from_cli[0].model, "Pixel 6");
-        assert_eq!(from_cli[0].transport, "USB");
+        assert_eq!(from_cli[0].transport, "Emulator");
         assert_eq!(from_cli[1].transport, "Wi-Fi");
 
         let socket_raw =
@@ -588,19 +625,45 @@ mod tests {
     }
 
     #[test]
+    fn a_device_attached_through_mdns_is_wifi_and_not_usb() {
+        let raw = "adb-R3CXB0ABCDE-Yk3v9Q._adb-tls-connect._tcp device model:SM_S931B transport_id:4\n\
+                   R3CXB0ABCDE device model:SM_S931B transport_id:5\n";
+        let devices = parse_device_lines(raw);
+        assert_eq!(devices[0].transport, "Wi-Fi");
+        assert_eq!(devices[1].transport, "USB");
+    }
+
+    #[test]
+    fn the_adb_port_follows_the_variable_adb_itself_reads() {
+        assert_eq!(parse_adb_port(None), 5037);
+        assert_eq!(parse_adb_port(Some("5038")), 5038);
+        assert_eq!(parse_adb_port(Some("not-a-port")), 5037);
+    }
+
+    #[test]
+    fn only_an_authorized_transport_counts_as_online() {
+        let table = DeviceTable {
+            tracking: true,
+            devices: parse_device_lines("A device\nB offline\nC unauthorized\n"),
+        };
+        assert!(table.is_online("A"));
+        assert!(!table.is_online("B"));
+        assert!(!table.is_online("C"));
+        assert!(!table.is_online("D"));
+    }
+
+    #[test]
     fn smart_socket_handles_okay_fail_and_transport_streams() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
 
         let server = thread::spawn(move || {
-            // 1) host:version -> OKAY00040029
             if let Ok((mut sock, _)) = listener.accept() {
                 let mut req = [0u8; 16];
                 sock.read_exact(&mut req).unwrap();
                 assert_eq!(&req, b"000chost:version");
                 sock.write_all(b"OKAY00040029").unwrap();
             }
-            // 2) transport + shell -> OKAY, OKAY, raw stream + EOF
             if let Ok((mut sock, _)) = listener.accept() {
                 let mut hdr = [0u8; 4];
                 sock.read_exact(&mut hdr).unwrap();
@@ -617,7 +680,6 @@ mod tests {
                 assert_eq!(body2, b"shell:echo hello");
                 sock.write_all(b"OKAYhello\r\n").unwrap();
             }
-            // 3) FAIL response -> returns decoded error string
             if let Ok((mut sock, _)) = listener.accept() {
                 let mut buf = [0u8; 64];
                 let _ = sock.read(&mut buf);

@@ -1,22 +1,14 @@
-/* Accessibility auditor: uiautomator hierarchy + screen bitmap in, WCAG-mapped
-   findings out. Pure and dependency-free so tests/a11y.test.js can run the same
-   detectors over fixtures without a device.
-   Imports carry the `.ts` extension because `node --test` loads this file
-   natively (type stripping), where extensionless specifiers do not resolve. */
-
 import { contrastRatio, parseBounds, pixelAt, type ImageDataLike, type RGBA } from './color.ts';
 import type { A11yFinding, A11yNode, A11yReport, A11ySeverity, A11yWcag } from './types.ts';
 
 export type A11yContext = {
   nodes: A11yNode[];
-  /** Device screenshot; when absent the pixel-level detectors are skipped. */
   image?: ImageDataLike | null;
   density: number;
   screenWidth: number;
   screenHeight: number;
   serial: string;
   screen: string;
-  /** Regions the contrast detector actually sampled; runAudit reports it. */
   contrastSamples?: number;
 };
 
@@ -26,7 +18,6 @@ export interface A11yDetector {
   description: string;
   severity: A11ySeverity;
   wcag: A11yWcag;
-  /** WCAG 2.1 success criteria this detector gives evidence for. */
   criteria: string[];
   run(ctx: A11yContext): A11yFinding[];
 }
@@ -103,7 +94,6 @@ function containsNode(outer: A11yNode, inner: A11yNode): boolean {
   return a.x1 <= b.x1 && a.y1 <= b.y1 && a.x2 >= b.x2 && a.y2 >= b.y2 && outer.bounds !== inner.bounds;
 }
 
-/** Dominant background plus the most contrasting colour inside `bounds`. */
 export function sampleContrast(
   img: ImageDataLike,
   bounds: string,
@@ -117,8 +107,6 @@ export function sampleContrast(
   const bottom = Math.max(0, Math.min(img.height - 1, box.y2));
   const area = (right - left + 1) * (bottom - top + 1);
   if (area <= 0) return null;
-  // The shared histogram buckets at 24 levels, which merges neighbouring greys;
-  // contrast needs 16-level buckets or #101010 and #202020 would collapse.
   const stride = Math.max(1, Math.floor(Math.sqrt(area / 20000)));
   const buckets = new Map<string, { color: RGBA; count: number }>();
   for (let y = top; y <= bottom; y += stride) {
@@ -150,17 +138,15 @@ export function sampleContrast(
     ratio,
     large,
     value: `${ratio.toFixed(2)}:1 (AA needs ${needs}:1)`,
-    note: 'contrast estimated from the screenshot; confirm in the source app'
+    note: 'contrast estimated from the screenshot, confirm in the source app'
   };
 }
-
-/* ------------------------------------------------------------------ detectors */
 
 export const DETECTORS: A11yDetector[] = [
   {
     id: 'image-missing-alt',
     title: 'Image without alternative text',
-    description: 'ImageView without text/content-desc: screen readers only announce "image".',
+    description: 'ImageView without text or content-desc, so screen readers only announce "image".',
     severity: 'serious',
     wcag: 'A',
     criteria: ['1.1.1', '4.1.2', '1.4.5', '1.4.9', '2.4.6', '1.2.2'],
@@ -178,7 +164,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'clickable-no-label',
     title: 'Clickable target without a label',
-    description: 'Clickable element without text, content-desc or resource-id: focus lands anonymously.',
+    description: 'Clickable element without text, content-desc or resource-id, so focus lands anonymously.',
     severity: 'critical',
     wcag: 'A',
     criteria: ['4.1.2', '2.4.4', '2.5.3', '3.3.2', '2.4.6'],
@@ -188,7 +174,7 @@ export const DETECTORS: A11yDetector[] = [
         .filter(({ node }) => node.clickable && !name(node) && !node.important)
         .map(({ node, index }) =>
           finding(DETECTORS[1], node, index, {
-            suggestion: 'Give it an accessible name: text, contentDescription or android:labelFor.'
+            suggestion: 'Give it an accessible name with text, contentDescription or android:labelFor.'
           })
         )
   },
@@ -226,8 +212,6 @@ export const DETECTORS: A11yDetector[] = [
         if (!box || box.width < 4 || box.height < 4) return;
         const sampled = sampleContrast(ctx.image as ImageDataLike, node.bounds);
         if (!sampled) return;
-        /* Coverage, not just failures: every sampled region counts toward the
-           "Amostras de contraste" stat, including the ones that pass. */
         ctx.contrastSamples = (ctx.contrastSamples ?? 0) + 1;
         const needs = sampled.large ? 3 : 4.5;
         if (sampled.ratio >= needs) return;
@@ -275,7 +259,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'edittext-no-label',
     title: 'Text field without a label',
-    description: 'Editable EditText without text, hint or content-desc: the user does not know what to enter.',
+    description: 'Editable EditText without text, hint or content-desc, so the user does not know what to enter.',
     severity: 'serious',
     wcag: 'A',
     criteria: ['3.3.2', '3.3.1', '1.3.5', '3.3.3', '3.3.5', '1.3.3'],
@@ -292,7 +276,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'overlapping-targets',
     title: 'Overlapping clickable targets',
-    description: 'Two touch targets occupy almost the same area: one of them is practically unreachable.',
+    description: 'Two touch targets occupy almost the same area, so one of them is practically unreachable.',
     severity: 'moderate',
     wcag: 'A',
     criteria: ['2.5.1', '2.5.2', '1.4.11', '2.4.11', '1.4.13'],
@@ -318,7 +302,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'checkable-no-state',
     title: 'Checkbox/switch without a state label',
-    description: 'Checkable element without an accessible name: the announcement does not say what the state is for.',
+    description: 'Checkable element without an accessible name, so the announcement does not say what the state is for.',
     severity: 'moderate',
     wcag: 'A',
     criteria: ['4.1.2', '1.3.1', '3.3.2', '3.2.2'],
@@ -386,7 +370,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'text-truncated',
     title: 'Text truncated on screen',
-    description: 'Text ends with ellipses: part of the content is inaccessible even to the screen reader.',
+    description: 'Text ends with ellipses. Part of the content is inaccessible even to the screen reader.',
     severity: 'minor',
     wcag: 'AA',
     criteria: ['1.4.4', '1.4.12', '1.4.10', '1.4.8', '3.1.5', '2.2.1'],
@@ -404,7 +388,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'nested-interactive',
     title: 'Nested interactive controls',
-    description: 'A clickable element contains another: focus lands on an ambiguous target.',
+    description: 'A clickable element contains another, so focus lands on an ambiguous target.',
     severity: 'serious',
     wcag: 'A',
     criteria: ['2.1.1', '2.1.2', '4.1.2', '2.5.1'],
@@ -448,7 +432,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'disabled-control-contrast',
     title: 'Disabled control with low contrast',
-    description: 'A disabled control must stay readable: very low contrast hides the state.',
+    description: 'A disabled control must stay readable. Very low contrast hides the state.',
     severity: 'info',
     wcag: 'AA',
     criteria: ['1.4.3', '1.4.11', '2.4.7', '1.4.1', '4.1.3'],
@@ -477,7 +461,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'focus-not-visible',
     title: 'Likely invisible focus',
-    description: 'A focusable, non-clickable element without label or indicator: focus is lost on screen.',
+    description: 'A focusable, non-clickable element without label or indicator, so focus is lost on screen.',
     severity: 'moderate',
     wcag: 'AA',
     criteria: ['2.4.7', '2.4.11', '2.1.1', '2.4.3', '3.2.1', '2.4.5', '3.2.3'],
@@ -495,7 +479,7 @@ export const DETECTORS: A11yDetector[] = [
   {
     id: 'label-not-associated',
     title: 'Label not associated with the field',
-    description: 'There is a TextView above the field, but no programmatic association: the label is not announced.',
+    description: 'There is a TextView above the field, but no programmatic association, so the label is not announced.',
     severity: 'moderate',
     wcag: 'A',
     criteria: ['1.3.1', '3.3.2', '4.1.2', '1.3.4', '1.3.5'],
@@ -527,14 +511,11 @@ export const DETECTORS: A11yDetector[] = [
 
 export const DETECTOR_COUNT = DETECTORS.length;
 
-/** Distinct WCAG success criteria covered by the detector set. */
 export const CHECK_COUNT = (() => {
   const set = new Set<string>();
   for (const detector of DETECTORS) for (const criterion of detector.criteria) set.add(criterion);
   return set.size;
 })();
-
-/* ------------------------------------------------------------------- audit */
 
 export function runAudit(nodes: A11yNode[], ctx: Partial<A11yContext> = {}): A11yReport {
   const context: A11yContext = {
@@ -551,15 +532,11 @@ export function runAudit(nodes: A11yNode[], ctx: Partial<A11yContext> = {}): A11
   for (const detector of DETECTORS) {
     try {
       const produced = detector.run(context);
-      /* One detector can emit several findings for the same node (one per
-         overlapping pair, one per nested control); the per-detector sequence
-         keeps every id — and the DOM id/React key derived from it — unique. */
       produced.forEach((item, seq) => {
         item.id = `${item.id}-${seq}`;
       });
       findings.push(...produced);
     } catch {
-      // A detector that trips on an odd hierarchy must not take the audit down.
     }
   }
   findings.sort((a, b) => {
@@ -577,7 +554,7 @@ export function runAudit(nodes: A11yNode[], ctx: Partial<A11yContext> = {}): A11
     generatedAt: new Date().toISOString(),
     note: context.image
       ? 'Contrast estimated from the device screenshot.'
-      : 'No screenshot: the per-pixel contrast detectors did not run.'
+      : 'No screenshot, so the per-pixel contrast detectors did not run.'
   };
 }
 
@@ -601,7 +578,6 @@ export function summarize(report: A11yReport): {
   };
 }
 
-/** Smallest node containing the point, so a tap can select the exact element. */
 export function hitTest(nodes: A11yNode[], x: number, y: number): A11yNode | null {
   let best: A11yNode | null = null;
   let bestArea = Number.POSITIVE_INFINITY;
@@ -616,7 +592,7 @@ export function hitTest(nodes: A11yNode[], x: number, y: number): A11yNode | nul
     }
   }
   return best;
-}/* -------------------------------------------------------------- xml parsing */
+}
 
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', '#39': "'", '#10': '\n'
@@ -653,13 +629,6 @@ function flag(value: string | undefined): boolean {
   return value === 'true';
 }
 
-/**
- * Tolerant parser for `uiautomator dump`, which emits a flat list of `<node>`
- * elements. Hand-rolled on purpose: the accessibility tab must run the same code
- * under `node --test`, where a DOM is not available, and the dump is machine
- * generated so the shape is stable. A truncated payload still yields the nodes
- * that did arrive.
- */
 export function parseA11yXml(xml: string): A11yNode[] {
   const nodes: A11yNode[] = [];
   const re = /<node\b([^>]*?)\/?>/g;
@@ -691,8 +660,6 @@ export function parseA11yXml(xml: string): A11yNode[] {
     index += 1;
     match = re.exec(xml ?? '');
   }
-  // Depth is derived from geometry because the dump is flat: the more rects that
-  // strictly contain a node, the deeper it sits in the visible hierarchy.
   for (const node of nodes) {
     const box = rect(node);
     if (!box || box.width * box.height === 0) continue;

@@ -9,7 +9,7 @@
   pareie por Wi-Fi, inspecione tráfego HTTPS, audite acessibilidade e conecte agentes de IA via MCP.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/vers%C3%A3o-0.2.0-brightgreen" alt="Versão: 0.2.0" />
+    <img src="https://img.shields.io/badge/vers%C3%A3o-0.3.0-brightgreen" alt="Versão 0.3.0" />
     <img src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0--or--later-blue" alt="Licença: GPL-3.0-or-later" />
     <img src="https://img.shields.io/badge/feito%20com-Tauri%202-24C8DB" alt="Feito com Tauri 2" />
     <img src="https://img.shields.io/badge/plataforma-Windows-0078D6" alt="Plataforma: Windows" />
@@ -46,7 +46,11 @@ navegando arquivos ou controlando o aparelho direto pelo seu agente de IA.
 - 📱 **Espelhamento a 60 FPS com aceleração de hardware**: transmite H.264 do `scrcpy-server` v4.1 direto para um canvas OffscreenCanvas (WebCodecs/WebGL2) com toque, rolagem, teclado e área de transferência em `<1 ms`
 - 🔄 **Retrato, paisagem e Janela de captura**: o palco se adapta automaticamente ao girar o celular, além de uma Janela de captura limpa e isolada pronta para OBS e apresentações
 - 📶 **Pareamento Wi-Fi por QR code sem cabo**: conecte aparelhos Android 11+ lendo o QR code ou digitando o código, com roteamento LAN inteligente que contorna VPNs e Tailscale
-- 🤖 **Servidor MCP embutido com conexão em 1 clique**: expõe mais de 100 ferramentas Android via HTTP JSON-RPC (`127.0.0.1:8765/mcp`) e detecta + configura automaticamente agentes locais (Claude Code, Claude Desktop, Cursor, Codex, Windsurf, Gemini CLI, VS Code, OpenCode) junto com a skill do DroidDock
+- 🔁 **Reconexão automática** quando o cabo ou o Wi-Fi caem, com os celulares pareados salvos no app e o espelhamento voltando sozinho
+- 👥 **Vários celulares lado a lado** no Live, até quatro, adicionados pelo botão do topo
+- 📋 **Capturas e gravações prontas para colar** com Ctrl+C, além de um botão que abre a pasta delas
+- 🛎️ **Continua na bandeja** quando a janela é fechada, para o celular não desconectar
+- 🤖 **Servidor MCP embutido com conexão em 1 clique**: expõe mais de 100 ferramentas Android via HTTP JSON-RPC (`127.0.0.1:41735/mcp`) e detecta + configura automaticamente agentes locais (Claude Code, Claude Desktop, Cursor, Codex, Windsurf, Gemini CLI, VS Code, OpenCode) junto com a skill do DroidDock
 - 🖥️ **Gerenciador de AVDs e catálogo do SDK**: crie, inicie acompanhando o boot, pare, salve snapshots e exclua emuladores — e instale imagens de sistema sem precisar abrir o Android Studio
 - 🌐 **Inspetor de rede MITM HTTPS**: capture requisições HTTP/HTTPS ao vivo com geração de CA local, instalação no aparelho, perfis de throttling, exportação HAR e cópia como cURL
 - 📁 **Explorador de arquivos e dados**: navegue pelo armazenamento com barra de caminho nativa, envie e baixe arquivos, crie pastas e acompanhe o espaço livre
@@ -77,7 +81,7 @@ navegando arquivos ou controlando o aparelho direto pelo seu agente de IA.
 
 ## 🧭 Status
 
-O DroidDock **0.2.0** está disponível para Windows em um instalador NSIS
+O DroidDock **0.3.0** está disponível para Windows em um instalador NSIS
 autônomo (`.exe`) com `adb` e `scrcpy` v4.1 já embutidos — sem precisar
 configurar variáveis de ambiente manualmente. Baixe o instalador mais recente
 em [GitHub Releases](https://github.com/hugoriosbrito/DroidDock/releases/latest).

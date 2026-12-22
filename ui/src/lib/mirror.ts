@@ -1,24 +1,17 @@
-/* Mirror plumbing: options ladders, viewport fitting, event-driven bounds sync
-   for the fallback Win32 HWND mode, and zero-polling geometry tracking for the
-   60 FPS WebCodecs / Emulator-gRPC canvas pipeline. */
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getOverlayOpenCount, useOverlayOpen } from '../components/modal';
 import type { Bounds, FloatCorner, FloatGeometry, Geometry, MirrorOptions } from './types';
 import { t } from './i18n';
 
-/** Bezel inset around `.mirror-viewport`. */
 export const BEZEL = { side: 8, top: 8, bottom: 8 };
 
-/** `maxSize` sentinel: fit the encoded frame to the displayed mirror window. */
 export const AUTO_MAX_SIZE = -1;
 
 export const AUTO_HEADROOM = 1.05;
 
-/** Window geometry -> the `--max-size` that matches it. */
 export function fitMaxSize(viewport: { width: number; height: number } | null | undefined): number {
   if (!viewport || viewport.width < 1 || viewport.height < 1) return 0;
   const longest = Math.max(viewport.width, viewport.height) * (window.devicePixelRatio || 1);
@@ -26,27 +19,22 @@ export function fitMaxSize(viewport: { width: number; height: number } | null | 
   return Math.min(2400, Math.max(320, Math.round(longest * AUTO_HEADROOM)));
 }
 
-/** Turns the `AUTO_MAX_SIZE` sentinel into real pixels. */
 export function resolveOptions(options: MirrorOptions, viewport: { width: number; height: number } | null): MirrorOptions {
   if (options.maxSize !== AUTO_MAX_SIZE) return options;
   return { ...options, maxSize: fitMaxSize(viewport) };
 }
 
-/** Whether the runtime supports the in-WebView OffscreenCanvas mirror pipeline. */
 export function canUseCanvasMirror(options: MirrorOptions, serial?: string): boolean {
   if (options.floating) return false;
   if (typeof window === 'undefined' || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
     return false;
   }
-  /* Physical devices stream H.264 via WebCodecs; emulators can also stream raw
-     Host-GPU frames via gRPC, though WebView2 ships VideoDecoder for both. */
   if (serial && !serial.startsWith('emulator-') && typeof VideoDecoder === 'undefined') {
     return false;
   }
   return true;
 }
 
-/** The size the encoder is actually asked for, given a `--max-size` value. */
 export function encodedSize(geometry: Geometry | null, maxSize: number): string {
   if (!geometry || geometry.width < 1 || geometry.height < 1) return '';
   const rotated = geometry.rotation === 1 || geometry.rotation === 3;
@@ -58,7 +46,6 @@ export function encodedSize(geometry: Geometry | null, maxSize: number): string 
   return `${Math.round(width * scale)} × ${Math.round(height * scale)}`;
 }
 
-/** The quality ladder offered by the Live rail and the Ctrl+K palette. */
 export function qualityChoices(geometry: Geometry | null): { value: string; label: string }[] {
   const native = encodedSize(geometry, 0) || t('native');
   const at = (long: number) => encodedSize(geometry, long);
@@ -71,7 +58,6 @@ export function qualityChoices(geometry: Geometry | null): { value: string; labe
   ];
 }
 
-/** Frame-rate ladder. `0` sends no `--max-fps`, i.e. native device refresh rate. */
 export function fpsChoices(refreshRate: number | undefined): { value: string; label: string }[] {
   const hz = refreshRate && refreshRate > 1 ? `${Math.round(refreshRate)} Hz` : t('the device');
   return [
@@ -83,7 +69,7 @@ export function fpsChoices(refreshRate: number | undefined): { value: string; la
 }
 
 export const RENDER_DRIVERS: { value: string; label: string }[] = [
-  { value: 'auto', label: 'Auto (SDL3 picks: Direct3D 11)' },
+  { value: 'auto', label: 'Auto (SDL3 picks Direct3D 11)' },
   { value: 'direct3d11', label: 'Direct3D 11 (GPU acceleration)' },
   { value: 'direct3d12', label: 'Direct3D 12 (GPU acceleration)' },
   { value: 'vulkan', label: 'Vulkan (GPU acceleration)' },
@@ -116,14 +102,12 @@ export const GAMEPAD_MODES: { value: string; label: string }[] = [
 
 export const MOUSE_BINDS: { value: string; label: string }[] = [
   { value: '', label: 'scrcpy default' },
-  { value: 'bhsn:++++', label: 'SDK default: back/home/recents/alerts' },
-  { value: '++++:bhsn', label: 'UHID default: clicks in app, Shift = shortcuts' },
+  { value: 'bhsn:++++', label: 'SDK default (back, home, recents, alerts)' },
+  { value: '++++:bhsn', label: 'UHID default (clicks go to the app, Shift runs shortcuts)' },
   { value: '----:++++', label: 'Ignore secondary clicks' }
 ];
 
 export const DEFAULT_OPTIONS: MirrorOptions = {
-  /* Auto-fit resolution (`-1`) and `8M` bitrate (`4M` auto-selected on emulators)
-     deliver sharp 1:1 visible pixels without wasting guest encoder cycles. */
   maxSize: AUTO_MAX_SIZE,
   maxFps: 0,
   bitrate: '8M',
@@ -153,8 +137,6 @@ export const DEFAULT_OPTIONS: MirrorOptions = {
   floatScale: 0.62
 };
 
-/* ------------------------------------------------------------- replay ---- */
-
 export const REPLAY_SEGMENT_SECONDS = 5;
 export const REPLAY_SECONDS = 30;
 
@@ -165,7 +147,6 @@ export const FLOAT_OPACITIES = [
   { value: '50', label: 'Faint (50%)' }
 ];
 
-/** Ctrl+K presets. */
 export const PRESETS: Record<string, Partial<MirrorOptions>> = {
   'Auto (fit window)': DEFAULT_OPTIONS,
   'Emulator 60fps (auto, 4M)': { maxSize: AUTO_MAX_SIZE, maxFps: 60, bitrate: '4M', audio: false },
@@ -176,8 +157,6 @@ export const PRESETS: Record<string, Partial<MirrorOptions>> = {
   'Stable Wi-Fi (1280, 45fps)': { maxSize: 1280, maxFps: 45, bitrate: '4M', audio: true },
   'Read-only': { maxSize: 1920, maxFps: 30, bitrate: '8M', audio: false, control: false }
 };
-
-/* ------------------------------------------------------------ floating --- */
 
 export const FLOAT_MARGIN = 16;
 
@@ -219,7 +198,6 @@ export function floatGeometry(
   return { x, y, width, height, opacity };
 }
 
-/** Emu's right-rail toggles and the original eight Android keys. */
 export const SHORTCUTS = [
   { key: 'back', label: 'Back' },
   { key: 'home', label: 'Home' },
@@ -236,11 +214,6 @@ export type WindowAction = 'minimize' | 'toggle-maximize' | 'toggle-fullscreen' 
 export async function windowAction(action: WindowAction): Promise<void> {
   try {
     await invoke('window_command', { action });
-    if (action === 'toggle-maximize' || action === 'toggle-fullscreen') {
-      window.setTimeout(() => {
-        void invoke('resume_mirror_surface').catch(() => {});
-      }, 220);
-    }
   } catch (error) {
     console.error(`window_command(${action}) failed`, error);
   }
@@ -274,20 +247,16 @@ export function readBounds(element: HTMLElement | null, active: boolean, overlay
   };
 }
 
-/** Event-driven bounds synchronization for fallback Win32 HWND mode ONLY.
-    Replaces the legacy 60 Hz `requestAnimationFrame` + `document.querySelector`
-    polling loop with `ResizeObserver` + scroll + Tauri window `onResized`/`onMoved`
-    coalesced into a single on-demand rAF, plus reactive `useOverlayOpen()`. */
 export function useMirrorBounds(
   viewportRef: RefObject<HTMLDivElement | null>,
   running: boolean,
   active: boolean,
-  mode = 'embedded-hwnd'
+  anchor: string
 ) {
   const overlayOpen = useOverlayOpen();
 
   useEffect(() => {
-    if (!running || mode !== 'embedded-hwnd') return;
+    if (!running) return;
 
     let rafId = 0;
     let disposed = false;
@@ -318,11 +287,13 @@ export function useMirrorBounds(
       flush();
     };
 
+    let resized = false;
     const schedulePush = () => {
       if (disposed || rafId !== 0) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        push();
+        push(resized);
+        resized = false;
       });
     };
 
@@ -338,7 +309,10 @@ export function useMirrorBounds(
     const unlisteners: Array<() => void> = [];
     try {
       const win = getCurrentWindow();
-      void win.onResized(schedulePush).then((stop) => {
+      void win.onResized(() => {
+        resized = true;
+        schedulePush();
+      }).then((stop) => {
         if (disposed) stop();
         else unlisteners.push(stop);
       }).catch(() => {});
@@ -347,7 +321,6 @@ export function useMirrorBounds(
         else unlisteners.push(stop);
       }).catch(() => {});
     } catch {
-      /* Non-Tauri environment */
     }
 
     window.addEventListener('resize', schedulePush);
@@ -364,11 +337,9 @@ export function useMirrorBounds(
       pending = { x: 0, y: 0, width: 2, height: 2, visible: false, rounded: false };
       flush();
     };
-  }, [running, active, mode, overlayOpen, viewportRef]);
+  }, [running, active, anchor, overlayOpen, viewportRef]);
 }
 
-/** Computes the exact pixel size of the simulated frame so the streamed image
-    fills it edge to edge. */
 export function useStageFit(stageRef: RefObject<HTMLDivElement | null>, aspect: number) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -411,69 +382,24 @@ export function useStageFit(stageRef: RefObject<HTMLDivElement | null>, aspect: 
   return size;
 }
 
-/* Local worker geometry pub/sub so OffscreenCanvas stream dimension changes
-   immediately update `useDeviceGeometry` without round-tripping through ADB. */
-const localGeometryListeners = new Set<(geometry: Geometry) => void>();
-
-export function notifyMirrorStreamGeometry(width: number, height: number): void {
-  if (width < 1 || height < 1) return;
-  const next: Geometry = { width, height, rotation: 0 };
-  localGeometryListeners.forEach((listener) => listener(next));
-}
-
-export function useDeviceGeometry(serial: string | undefined, _running?: boolean) {
+export function useDeviceGeometry(serial: string | undefined) {
   const [geometry, setGeometry] = useState<Geometry | null>(null);
 
-  const refresh = useCallback(async () => {
+  useEffect(() => {
     if (!serial) {
       setGeometry(null);
       return;
     }
-    try {
-      setGeometry(await invoke<Geometry>('display_geometry', { serial }));
-    } catch {
-      setGeometry(null);
-    }
-  }, [serial]);
-
-  /* Fetch initial geometry once per serial switch (no 1500ms `wm size` polling). */
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  /* Subscribe to backend `mirror-geometry` events and worker stream geometry. */
-  useEffect(() => {
-    if (!serial) return;
-    let disposed = false;
-    let unlistenTauri: (() => void) | null = null;
-
-    const applyGeometry = (next: Geometry) => {
-      if (disposed || !next || next.width < 1 || next.height < 1) return;
-      setGeometry((prev) =>
-        prev &&
-        prev.width === next.width &&
-        prev.height === next.height &&
-        prev.rotation === next.rotation
-          ? prev
-          : next
-      );
-    };
-
-    localGeometryListeners.add(applyGeometry);
-
-    void listen<Geometry>('mirror-geometry', (event) => {
-      if (event.payload) applyGeometry(event.payload);
-    })
-      .then((stop) => {
-        if (disposed) stop();
-        else unlistenTauri = stop;
+    let alive = true;
+    void invoke<Geometry>('display_geometry', { serial })
+      .then((next) => {
+        if (alive) setGeometry(next);
       })
-      .catch(() => {});
-
+      .catch(() => {
+        if (alive) setGeometry(null);
+      });
     return () => {
-      disposed = true;
-      localGeometryListeners.delete(applyGeometry);
-      unlistenTauri?.();
+      alive = false;
     };
   }, [serial]);
 

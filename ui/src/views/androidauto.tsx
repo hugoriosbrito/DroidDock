@@ -1,8 +1,3 @@
-/* Android Auto panel. Availability is decided only from what the device and the
-   SDK catalog actually report: the package list, ro.build.characteristics,
-   `pm list features` and the real sdkmanager catalog. A failed probe is shown
-   as a failed probe. It is never turned into a hopeful "available". */
-
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Car, Check, ChevronRight, CircleAlert, RefreshCw, TriangleAlert } from 'lucide-react';
 import { CopyButton, Empty, Kv, Panel, StatefulButton, text } from '../components/kit';
@@ -73,8 +68,8 @@ export function AndroidAutoView(props: AndroidAutoProps) {
       }
       setProblems(failed);
       setBusy(false);
-      onAction(t('Android Auto: check ran ({n} reading(s) failed)', { n: failed.length }));
-      if (failed.length > 0) notify('error', t('Android Auto: failed on {list}.', { list: failed.map((item) => item.label).join(', ') }));
+      onAction(t('Android Auto check ran ({n} reading(s) failed)', { n: failed.length }));
+      if (failed.length > 0) notify('error', t('Android Auto failed on {list}.', { list: failed.map((item) => item.label).join(', ') }));
     },
     [serial, notify, onAction]
   );
@@ -109,7 +104,7 @@ export function AndroidAutoView(props: AndroidAutoProps) {
   const projection = autoFeatures.length > 0;
   const available = appInstalled || automotiveImage || projection;
   const found = [
-    appInstalled ? t('Android Auto app installed: {pkgs}', { pkgs: autoPackages.map((item) => item.package).join(', ') }) : '',
+    appInstalled ? t('Android Auto app installed ({pkgs})', { pkgs: autoPackages.map((item) => item.package).join(', ') }) : '',
     automotiveImage ? t('automotive image running (ro.build.characteristics = {value})', { value: characteristicsValue }) : '',
     projection ? t('Projection features {list}', { list: autoFeatures.join(', ') }) : ''
   ].filter((line) => line.length > 0);

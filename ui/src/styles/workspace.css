@@ -1,8 +1,3 @@
-/* ============================================================================
-   Workspace views (ui/src/views/workspace.tsx): Apps, Logcat, Intents.
-   Loaded by views/workspace.tsx inside `@layer views`.
-   ========================================================================== */
-
 @layer views {
   .workspace {
     min-width: 0;
@@ -81,7 +76,6 @@
     min-width: 0;
   }
 
-  /* Panels: Fixed Header + Scrolling Body */
   .vw-apps .panel,
   .vw-intents .panel,
   .vw-logcat > .panel {
@@ -100,11 +94,9 @@
     min-width: 0;
     min-height: 0;
     overflow: auto;
-    overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
 
-  /* Offscreen rendering deferral for 700+ package rows in `AppsView` */
   .vw-apps .vw-list > li {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 2.5rem;
@@ -138,7 +130,6 @@
     width: auto;
   }
 
-  /* Package Rows: Leading Glyph Slot */
   .vw-row-icon {
     flex: none;
     display: grid;
@@ -160,7 +151,6 @@
     color: var(--accent-fg);
   }
 
-  /* Logcat Toolbar */
   .vw-logcat .toolbar {
     flex-wrap: wrap;
     align-items: flex-end;
@@ -207,7 +197,6 @@
     min-width: 0;
   }
 
-  /* Timestamps never wrap: the time column is sized to the string, not the row. */
   .vw-logcat .log-row {
     grid-template-columns: max-content 12px minmax(0, 1fr);
   }
@@ -219,7 +208,6 @@
     align-self: start;
   }
 
-  /* Intents: Tactile Preset Card Grid */
   .vw-presets {
     list-style: none;
     margin: 0;
@@ -333,7 +321,6 @@
     grid-column: 1 / -1;
   }
 
-  /* App package rows: pip-fixed pills/actions, text column takes the rest. */
   .vw-apps .vw-row-main {
     flex: 1 1 0;
   }
@@ -413,7 +400,6 @@
     min-width: 0;
   }
 
-  /* Icon inside a recessed input well (search + input share one field). */
   .vw-input-icon {
     position: relative;
     display: flex;
@@ -466,7 +452,6 @@
     flex: 1 1 0;
   }
 
-  /* Inline counts in a panel header (Logcat, Apps). */
   .vw-inline-counts {
     display: inline-flex;
     align-items: center;
@@ -497,7 +482,6 @@
     color: var(--danger);
   }
 
-  /* Clean typographic status text (no decorative AI dots). */
   .vw-status {
     display: inline-flex;
     align-items: center;
@@ -516,7 +500,6 @@
     color: var(--ok-fg);
   }
 
-  /* Loading skeleton sized to the real row rhythm. */
   .vw-skel {
     display: grid;
     gap: 2px;
@@ -547,7 +530,6 @@
     to { background-position: -120% 0; }
   }
 
-  /* Metadata split into separate spans instead of glued by dots. */
   .vw-meta-gap {
     display: flex;
     flex-wrap: wrap;
@@ -586,13 +568,11 @@
     line-height: 1.45;
   }
 
-  /* Inline "has error" field styling (borrows the kit's user-invalid look). */
   .field.has-error > input,
   .field.has-error > .vw-input-icon > input {
     border-color: var(--danger-border);
   }
 
-  /* Row-level focus for the virtualized log stream. */
   .log-row:focus-visible {
     outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent);
     outline-offset: -2px;
@@ -626,7 +606,6 @@
     padding: 0;
   }
 
-  /* Intents: tighter preset cards, searchable grid. */
   .vw-presets-scroll {
     flex: 1 1 auto;
     min-height: 0;
@@ -655,7 +634,6 @@
     }
   }
 
-  /* Extras row uses fixed relative widths so labels never squeeze the button. */
   .vw-extra-row {
     align-items: flex-end;
     flex-wrap: nowrap;
@@ -692,7 +670,6 @@
     box-shadow: inset 0 0 0 1px var(--accent-border);
   }
 
-  /* Intents bottom tool strip. */
   .vw-intents-tools {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr);
@@ -715,7 +692,6 @@
   .vw-history {
     max-height: 132px;
     overflow: auto;
-    overscroll-behavior: contain;
   }
 
   .vw-history-row {
@@ -750,13 +726,11 @@
     white-space: nowrap;
   }
 
-  /* Command output: bounded so it never pushes the page. */
   .vw-out.capped,
   .vw-apps .vw-out,
   .vw-intents .vw-out {
     max-height: 220px;
     overflow: auto;
-    overscroll-behavior: contain;
     margin: 0;
     padding: 8px 10px;
     background: var(--bg-well);
