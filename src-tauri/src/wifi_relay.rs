@@ -70,6 +70,11 @@ pub(crate) fn target_of(local_addr: &str) -> Option<SocketAddrV4> {
         .map(|(target, _)| *target)
 }
 
+pub(crate) fn serial_for(target: &str) -> Option<String> {
+    let target = target.trim().parse::<SocketAddrV4>().ok()?;
+    relays().get(&target).map(|relay| relay.local_addr.clone())
+}
+
 pub(crate) fn stop(address: &str) -> bool {
     let address = address.trim();
     let mut relays = relays();
@@ -161,6 +166,7 @@ mod tests {
         let target = local_target(&phone);
         let (local_addr, report) = ensure(target).unwrap();
         assert_eq!(target_of(&local_addr), Some(target));
+        assert_eq!(serial_for(&target.to_string()), Some(local_addr.clone()));
 
         let mut adb = TcpStream::connect(&local_addr).unwrap();
         adb.set_read_timeout(Some(Duration::from_secs(5))).unwrap();

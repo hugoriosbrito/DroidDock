@@ -11,7 +11,8 @@ import type { ThemeMode } from './kit';
 import { ModalSurface } from './dialog';
 import { useTrackOverlay } from './modal';
 import { useLogcatCount } from '../lib/logcatStore';
-import type { Avd, Device, DeviceInfo, DeviceTab, McpStatus, Notice, Page, ProxyStatus, ToastItem, Workspace } from '../lib/types';
+import { placeOf, rowKey } from '../lib/sessions';
+import type { Avd, Device, DeviceInfo, DeviceTab, KnownDevice, McpStatus, Notice, Page, ProxyStatus, ToastItem, Workspace } from '../lib/types';
 import { useLocale, useT } from '../lib/i18n';
 
 export type IconType = ComponentType<{ size?: number | string; className?: string }>;
@@ -224,8 +225,8 @@ function ToastCard(props: { item: ToastItem; onDismiss: (id: number) => void }) 
 
 function DevicePicker(props: {
   serial: string;
-  info: DeviceInfo | null;
-  avdName: string;
+  title: string;
+  place: string;
   devices: Device[];
   avds: Avd[];
   emuNames: Record<string, string>;
@@ -281,10 +282,8 @@ function DevicePicker(props: {
   }, [open]);
 
   const hasSerial = Boolean(props.serial);
-  const title = hasSerial
-    ? props.avdName || props.info?.model || props.serial
-    : t('No active device');
-  const shortSerial = hasSerial ? props.serial.replace(/^emulator-/, '') : '';
+  const title = hasSerial ? props.title : t('No active device');
+  const shortSerial = hasSerial ? props.place.replace(/^emulator-/, '') : '';
   const online = hasSerial && props.devices.find((device) => device.serial === props.serial)?.state === 'device';
   const firstIdleAvd = props.avds.find((avd) => !Object.values(props.emuNames).includes(avd.name)) ?? null;
 
@@ -297,7 +296,7 @@ function DevicePicker(props: {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="true"
-        data-tip={open ? undefined : hasSerial ? props.serial : t('Connect or start a device')}
+        data-tip={open ? undefined : hasSerial ? props.place : t('Connect or start a device')}
       >
         <Smartphone size={13} className={online ? 'device-pill-ico on' : 'device-pill-ico'} aria-hidden="true" />
         <span>{title}</span>
@@ -368,7 +367,7 @@ function DevicePicker(props: {
                   const isOffline = device.state !== 'device';
                   const isCurrent = device.serial === props.serial;
                   return (
-                    <div className="menu-row" key={device.serial}>
+                    <div className="menu-row" key={rowKey(device)}>
                       <button
                         type="button"
                         className={isCurrent ? 'active' : undefined}
@@ -380,7 +379,9 @@ function DevicePicker(props: {
                       >
                         <Smartphone size={13} />
                         <span>{props.emuNames[device.serial] || device.model || device.serial}</span>
-                        <small>{isOffline ? t('Offline') : device.serial}</small>
+                        <small>
+                          {device.state === 'returning' ? t('Reconnecting…') : isOffline ? t('Offline') : device.serial}
+                        </small>
                         {isCurrent && !isOffline ? <Check size={13} className="picker-check" aria-hidden="true" /> : null}
                       </button>
                       {isEmulator ? (
@@ -504,6 +505,7 @@ export type ShellProps = {
   avds: Avd[];
   emuNames: Record<string, string>;
   serial: string;
+  phone?: KnownDevice;
   info: DeviceInfo | null;
   logcatOn: boolean;
   logCount?: number;
@@ -512,6 +514,7 @@ export type ShellProps = {
   toasts?: ToastItem[];
   onDismissToast?: (id: number) => void;
   tray?: ReactNode;
+  titlebar?: ReactNode;
   status: ShellStatus;
   commands: PaletteCommand[];
   children: ReactNode;
@@ -602,7 +605,9 @@ export function Shell(props: ShellProps) {
     if (hoverPillRef.current) hoverPillRef.current.style.opacity = '0';
   };
 
-  const deviceTitle = props.serial ? props.emuNames[props.serial] || props.info?.model || props.serial : '';
+  const deviceTitle = props.serial
+    ? props.emuNames[props.serial] || props.phone?.name || props.info?.model || props.serial
+    : '';
 
   const viewTitle =
     WORKSPACE_ALL.find((item) => item.id === props.page)?.label ??
@@ -667,10 +672,11 @@ export function Shell(props: ShellProps) {
           <strong>DroidDock</strong>
         </div>
         <div className="titlebar-right" data-tauri-drag-region>
+          {props.titlebar}
           <DevicePicker
             serial={props.serial}
-            info={props.info}
-            avdName={props.serial ? (props.emuNames[props.serial] ?? '') : ''}
+            title={deviceTitle}
+            place={placeOf(props.serial, props.phone)}
             devices={props.devices}
             avds={props.avds}
             emuNames={props.emuNames}

@@ -302,6 +302,7 @@ pub(crate) fn parse_device_lines(raw: &str) -> Vec<Device> {
                     .unwrap_or_else(|| "Android device".to_owned()),
                 transport: transport_of(cols[0]).to_owned(),
                 identity: None,
+                owner: None,
             })
         })
         .collect()

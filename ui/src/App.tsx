@@ -11,14 +11,15 @@ import { WifiPairDialog } from './components/wifipair';
 import { CaptureCard } from './components/capturecard';
 import { McpDialog } from './components/mcpdialog';
 import { TipHost } from './components/tip';
+import { UpdateButton, UpdateSection } from './components/updates';
 import {
   getThemeMode, IconButton, SegmentedControl, setThemeMode, Switch
 } from './components/kit';
 import type { ThemeMode } from './components/kit';
 import { api } from './lib/api';
-import { follow, useDevices, useKnownDevices } from './lib/backend';
+import { follow, useAppUpdate, useDevices, useKnownDevices } from './lib/backend';
 import { sendLiveMirrorCommand } from './lib/mirrorSurface';
-import { followSelection, identityOf } from './lib/sessions';
+import { followSelection, identityOf, isExpectedBack, listedDevices } from './lib/sessions';
 import type { Selection } from './lib/sessions';
 import { useEmulators } from './lib/useEmulators';
 import { useMirrorController } from './lib/useMirrorController';
@@ -106,6 +107,7 @@ function AppInner() {
   const [appLogs, setAppLogs] = useState<string[]>([]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const update = useAppUpdate();
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => getThemeMode());
   const [exporting, setExporting] = useState(false);
   const [wifiOpen, setWifiOpen] = useState(false);
@@ -196,6 +198,7 @@ function AppInner() {
     notify('error', t('Could not list devices. {error}', { error }))
   );
   const known = useKnownDevices();
+  const listed = useMemo(() => listedDevices(devices, known, serial), [devices, known, serial]);
   const emulators = useEmulators(devices, notify);
   const setSerial = useCallback(
     (next: string) => {
@@ -222,12 +225,15 @@ function AppInner() {
 
   useEffect(() => {
     setSelection((current) => {
-      const next = followSelection(current, devices, (identity) =>
-        mirror.sessions.some((session) => session.identity === identity)
+      const next = followSelection(
+        current,
+        devices,
+        (identity) =>
+          mirror.sessions.some((session) => session.identity === identity) || isExpectedBack(known, identity)
       );
       return next.serial === current.serial && next.identity === current.identity ? current : next;
     });
-  }, [devices, mirror.sessions]);
+  }, [devices, known, mirror.sessions]);
 
   const refreshAvds = useCallback(async () => {
     try {
@@ -866,10 +872,10 @@ function AppInner() {
       proxy,
       recording,
       mirroring,
-      deviceCount: devices.length,
+      deviceCount: listed.length,
       keepRunning: background?.keepRunning ?? false
     }),
-    [adbVersion, adbPath, background?.keepRunning, devices.length, mcp, mirroring, proxy, recording]
+    [adbVersion, adbPath, background?.keepRunning, listed.length, mcp, mirroring, proxy, recording]
   );
 
   const device = useMemo(() => devices.find((entry) => entry.serial === serial) ?? null, [devices, serial]);
@@ -969,7 +975,8 @@ function AppInner() {
         return (
           <DevicesView
             {...activeBase}
-            devices={devices}
+            devices={listed}
+            identity={selection.identity}
             avds={avds}
             sdk={sdk}
             emuNames={emulators.names}
@@ -1035,10 +1042,11 @@ function AppInner() {
     <Shell
       page={page}
       onNavigate={navigateTo}
-      devices={devices}
+      devices={listed}
       avds={avds}
       emuNames={emulators.names}
       serial={serial}
+      phone={known.find((saved) => saved.id === selection.identity)}
       info={info}
       logcatOn={streaming}
       notice={toasts[toasts.length - 1] ?? null}
@@ -1046,6 +1054,7 @@ function AppInner() {
       toasts={toasts}
       onDismissToast={dismissToast}
       tray={capture ? <CaptureCard capture={capture} notify={notify} onClose={() => setCapture(null)} /> : null}
+      titlebar={<UpdateButton update={update} onOpen={() => setSettingsOpen(true)} />}
       status={status}
       commands={commands}
       onSelectSerial={setSerial}
@@ -1101,6 +1110,10 @@ function AppInner() {
             <X size={14} />
           </IconButton>
         </div>
+
+        {update ? (
+          <UpdateSection update={update} recording={recording} onError={(message) => notify('error', message)} />
+        ) : null}
 
         <div className="set-sec">
           <span className="set-label">{t('Theme')}</span>
@@ -1239,7 +1252,7 @@ function AppInner() {
             <div className="status-row">
               <span>{t('Devices')}</span>
               <b className="mono">
-                <span className="status-val">{devices.length}</span>
+                <span className="status-val">{listed.length}</span>
               </b>
             </div>
           </div>

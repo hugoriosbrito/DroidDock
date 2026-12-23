@@ -491,6 +491,7 @@ mod tests {
                     model: "Phone".to_owned(),
                     transport: adb_client::transport_of(serial).to_owned(),
                     identity: Some("R3C".to_owned()),
+                    owner: None,
                 })
                 .collect(),
         }

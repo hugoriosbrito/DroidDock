@@ -29,11 +29,13 @@ mod mdns_wifi;
 mod mirror_input;
 mod mirror_stream;
 mod native_mirror;
+mod phones;
 mod proxy;
 mod replay_buffer;
 mod scrcpy_link;
 mod stream_hub;
 mod stream_runtime;
+mod updates;
 mod wifi_relay;
 mod wifi_setup;
 mod windows_embed;
@@ -52,6 +54,7 @@ pub(crate) struct Device {
     pub(crate) model: String,
     pub(crate) transport: String,
     pub(crate) identity: Option<String>,
+    pub(crate) owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -517,8 +520,7 @@ fn device_info(serial: String, state: tauri::State<'_, AppState>) -> Result<Devi
          wm size; echo ___DD_INF___; \
          (dumpsys display | grep DisplayDeviceInfo 2>/dev/null | head -n 3); echo ___DD_INF___; \
          dumpsys battery",
-    )
-    .unwrap_or_default();
+    )?;
 
     let parts: Vec<&str> = compound.split("___DD_INF___").collect();
     let clean_or_dash = |idx: usize| -> String {
@@ -609,17 +611,21 @@ fn window_command(window: WebviewWindow, action: String, app: AppHandle) -> Resu
     }
 }
 
+pub(crate) fn end_work(app: &AppHandle) {
+    end_sessions(app, |_| true);
+    if let Some(state) = app.try_state::<AppState>() {
+        stop_replay_worker(&state, app, true);
+        stop_logcat_stream(&state);
+    }
+}
+
 pub(crate) fn quit_app(app: &AppHandle) {
     static QUITTING: Mutex<bool> = Mutex::new(false);
     if let Ok(mut guard) = QUITTING.lock() {
         if *guard { return; }
         *guard = true;
     }
-    end_sessions(app, |_| true);
-    if let Some(state) = app.try_state::<AppState>() {
-        stop_replay_worker(&state, app, true);
-        stop_logcat_stream(&state);
-    }
+    end_work(app);
     for window in app.webview_windows().values() { let _ = window.destroy(); }
     app.exit(0);
 }
@@ -2115,6 +2121,7 @@ pub fn run() {
             connection::start(app.handle().clone(), data_dir.join("known-devices.json"));
             background::load(data_dir.join("preferences.json"));
             background::install_tray(app.handle())?;
+            updates::start(app.handle());
             if let Err(e) = mcp::restore(data_dir.join("mcp.json"), &binaries_dir) {
                 emit_log(app.handle(), "error", format!("Servidor MCP nao iniciado. {e}"));
             }
@@ -2164,6 +2171,7 @@ pub fn run() {
             native_mirror::float_window,
             background::background_preferences, background::set_background_preferences,
             background::set_tray_labels,
+            updates::check_for_updates, updates::install_update, updates::open_release_page,
             connection::known_devices, connection::connect_known_device, connection::wifi_connect,
             wifi_setup::connect_wifi, wifi_setup::wifi_pair, wifi_setup::wifi_pair_by_qr,
             wifi_setup::cancel_wifi_pairing,

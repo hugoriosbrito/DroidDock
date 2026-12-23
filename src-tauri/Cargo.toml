@@ -1,6 +1,6 @@
 [package]
 name = "droiddock"
-version = "0.3.0"
+version = "0.3.1"
 description = "Android desktop companion powered by scrcpy"
 authors = ["Hugo Rios"]
 license = "GPL-3.0-or-later"
@@ -40,12 +40,14 @@ http = "1"
 prost = "0.13"
 ring = "0.17"
 socket2 = { version = "0.6", features = ["all"] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "fs"] }
 tokio-tungstenite = "0.26"
 
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webpki-roots = "0.26"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "system-proxy"] }
+semver = "1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

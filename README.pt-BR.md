@@ -9,7 +9,7 @@
   pareie por Wi-Fi, inspecione tráfego HTTPS, audite acessibilidade e conecte agentes de IA via MCP.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/vers%C3%A3o-0.3.0-brightgreen" alt="Versão 0.3.0" />
+    <img src="https://img.shields.io/badge/vers%C3%A3o-0.3.1-brightgreen" alt="Versão 0.3.1" />
     <img src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0--or--later-blue" alt="Licença: GPL-3.0-or-later" />
     <img src="https://img.shields.io/badge/feito%20com-Tauri%202-24C8DB" alt="Feito com Tauri 2" />
     <img src="https://img.shields.io/badge/plataforma-Windows-0078D6" alt="Plataforma: Windows" />
@@ -63,7 +63,7 @@ navegando arquivos ou controlando o aparelho direto pelo seu agente de IA.
 - ⌨️ **Paleta de comandos (`Ctrl+K`)**: navegue entre abas, controle o espelhamento, aplique presets ou envie teclas Android sem tirar a mão do teclado
 - 🌐 **Inglês e português**: troque o idioma a qualquer momento no rodapé da barra lateral
 - 🌓 **Temas claro e escuro** pensados para longas sessões de desenvolvimento
-- 🔒 **Local-first e privado**: toda a comunicação acontece localmente via ADB, WebSocket e loopback HTTP — nada sai do seu computador
+- 🔒 **Local-first e privado**: toda a comunicação acontece localmente via ADB, WebSocket e loopback HTTP. A única conexão que o app faz por conta própria com a internet é a consulta de versões novas no GitHub
 
 ## 📸 Veja funcionando
 
@@ -81,10 +81,15 @@ navegando arquivos ou controlando o aparelho direto pelo seu agente de IA.
 
 ## 🧭 Status
 
-O DroidDock **0.3.0** está disponível para Windows em um instalador NSIS
+O DroidDock **0.3.1** está disponível para Windows em um instalador NSIS
 autônomo (`.exe`) com `adb` e `scrcpy` v4.1 já embutidos — sem precisar
 configurar variáveis de ambiente manualmente. Baixe o instalador mais recente
 em [GitHub Releases](https://github.com/hugoriosbrito/DroidDock/releases/latest).
+
+A partir da 0.3.1, o DroidDock procura versões novas no GitHub sozinho. Quando
+existe uma, o botão **Atualizar** aparece na barra de título, e as Configurações
+têm a verificação manual. O instalador é comparado com o SHA-256 publicado antes
+de abrir.
 
 > **Aviso:** o Windows SmartScreen pode exibir um alerta até o binário ter
 > assinatura de código. Clique em **Mais informações → Executar assim mesmo** se

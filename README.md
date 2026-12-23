@@ -9,7 +9,7 @@
   pair over Wi-Fi, inspect HTTPS traffic, audit accessibility, and connect AI agents over MCP.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.3.0-brightgreen" alt="Version 0.3.0" />
+    <img src="https://img.shields.io/badge/version-0.3.1-brightgreen" alt="Version 0.3.1" />
     <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later" />
     <img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB" alt="Built with Tauri 2" />
     <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows" />
@@ -62,7 +62,7 @@ driving the screen from your AI coding agent in seconds.
 - ⌨️ **Command palette (`Ctrl+K`)**: jump to any tab, trigger mirror actions, run presets, or fire Android keys without leaving the keyboard
 - 🌐 **English & Portuguese**: switch languages anytime from the sidebar footer
 - 🌓 **Light & dark themes** designed for long debugging sessions
-- 🔒 **Local-first & private**: everything talks directly over local ADB, WebSocket, and loopback HTTP—nothing ever leaves your machine
+- 🔒 **Local-first & private**: everything talks directly over local ADB, WebSocket, and loopback HTTP. The only internet request the app makes on its own is the check for new releases on GitHub
 
 ## 📸 See it in action
 
@@ -80,10 +80,15 @@ driving the screen from your AI coding agent in seconds.
 
 ## 🧭 Status
 
-DroidDock **0.3.0** is available on Windows as a standalone NSIS installer
+DroidDock **0.3.1** is available on Windows as a standalone NSIS installer
 (`.exe`) with `adb` and `scrcpy` v4.1 bundled out of the box—no manual PATH
 setup required. Grab the latest installer from
 [GitHub Releases](https://github.com/hugoriosbrito/DroidDock/releases/latest).
+
+From 0.3.1 on, DroidDock looks for new releases on GitHub by itself. An
+**Update** button shows up in the title bar when there is one, and Settings has
+a manual check. The installer is compared with the published SHA-256 before it
+opens.
 
 > **Note:** Windows SmartScreen may show a warning until the binary is
 > code-signed. Click **More info → Run anyway** if you downloaded it directly

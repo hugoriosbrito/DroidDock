@@ -6,12 +6,13 @@ import { ConfirmAction, Empty, SearchField, SpotlightSurface } from '../componen
 import { AvdWizard, categoryIcon } from '../components/avdwizard';
 import { api } from '../lib/api';
 import { localeTag, t, useT } from '../lib/i18n';
-import { identityOf } from '../lib/sessions';
+import { awayPhones, identityOf, placeOf, rowKey } from '../lib/sessions';
 import type { Avd, Device, DeviceProfile, KnownDevice, MirrorSession, SdkStatus, ViewProps } from '../lib/types';
 import '../styles/devices.css';
 
 export type DevicesProps = ViewProps & {
   devices: Device[];
+  identity: string;
   avds: Avd[];
   sdk: SdkStatus | null;
   emuNames: Record<string, string>;
@@ -38,29 +39,12 @@ export type DevicesProps = ViewProps & {
 };
 
 const SAVED_PHASES: Record<Exclude<KnownDevice['phase'], 'online'>, string> = {
+  returning: 'Reconnecting…',
   connecting: 'Reconnecting…',
   waiting: 'Waiting for the phone',
   refused: 'Needs pairing again',
   paused: 'Disconnected by you'
 };
-
-function transportKey(device: Device): string {
-  return `${identityOf(device)} ${device.transport}`;
-}
-
-function preferredRows(devices: Device[], selected: string): ReadonlySet<string> {
-  const chosen = new Map<string, Device>();
-  for (const device of devices) {
-    const key = transportKey(device);
-    const current = chosen.get(key);
-    const better =
-      !current ||
-      device.serial === selected ||
-      (current.serial !== selected && current.state !== 'device' && device.state === 'device');
-    if (better) chosen.set(key, device);
-  }
-  return new Set([...chosen.values()].map((device) => device.serial));
-}
 
 const EMBEDDED_STORAGE_KEY = 'droiddock.embedded-avd';
 
@@ -91,6 +75,7 @@ function stateLabel(
   if (state === 'device') return t('Running');
   if (state === 'offline') return isEmulator ? t('Starting…') : isWifi ? t('Offline') : t('Connecting…');
   if (state === 'unauthorized') return t('Allow on device');
+  if (state === 'returning') return t('Reconnecting…');
   return state ? state[0].toUpperCase() + state.slice(1) : t('Unknown');
 }
 
@@ -204,16 +189,15 @@ export function DevicesView(props: DevicesProps) {
     return avdCategory(avd) === chip.slice(4);
   };
 
-  const preferred = preferredRows(props.devices, props.serial);
-  const deviceRows = props.devices.filter((device) => preferred.has(device.serial) && deviceVisible(device));
+  const deviceRows = props.devices.filter(deviceVisible);
   const savedRows =
     chip === 'all'
-      ? props.known.filter(
-          (saved) =>
-            saved.phase !== 'online' &&
-            (!needle || `${saved.name} ${saved.address ?? ''}`.toLowerCase().includes(needle))
+      ? awayPhones(props.known, props.devices).filter(
+          (saved) => !needle || `${saved.name} ${saved.address ?? ''}`.toLowerCase().includes(needle)
         )
       : [];
+  const addressOf = (device: Device): string =>
+    placeOf(device.serial, props.known.find((saved) => saved.id === identityOf(device)));
   const avdRows = stoppedAvds.filter(avdVisible);
   const filtering = needle !== '' || chip !== 'all';
 
@@ -300,7 +284,9 @@ export function DevicesView(props: DevicesProps) {
                   (isEmulator && singleStartingName && !props.emuNames[device.serial] ? singleStartingName : '');
                 const avd = inferredName ? avdByName.get(inferredName) : avdForDevice(device);
                 const label = inferredName || device.model || device.serial;
-                const isSelected = device.serial === props.serial;
+                const isSelected =
+                  device.serial === props.serial ||
+                  (device.state === 'returning' && identityOf(device) === props.identity);
                 const stopping =
                   stoppingTargets.has(device.serial) ||
                   (isEmulator && Boolean(inferredName) && stoppingTargets.has(inferredName));
@@ -311,7 +297,10 @@ export function DevicesView(props: DevicesProps) {
                 const running = device.state === 'device' && !booting && !stopping;
                 const wifiOffline = isWifi && !running && !stopping;
                 const showStateSpinner =
-                  stopping || booting || (!running && !isWifi && device.state === 'offline');
+                  stopping ||
+                  booting ||
+                  device.state === 'returning' ||
+                  (!running && !isWifi && device.state === 'offline');
                 const Icon = categoryIcon(deviceCategory(device));
                 const rowClass = stopping
                   ? 'dev-row stopping'
@@ -321,7 +310,7 @@ export function DevicesView(props: DevicesProps) {
                       ? 'dev-row active'
                       : 'dev-row';
                 return (
-                  <li key={device.serial}>
+                  <li key={rowKey(device)}>
                     <SpotlightSurface active={isSelected && running} className={rowClass}>
                       <span className="dev-ico" aria-hidden="true">
                         <Icon size={18} strokeWidth={1.75} />
@@ -342,7 +331,7 @@ export function DevicesView(props: DevicesProps) {
                             <span>{t('Preparing Android system…')}</span>
                           ) : (
                             <>
-                              <span className="mono">{device.serial}</span>
+                              <span className="mono">{addressOf(device)}</span>
                               <span>{device.transport}</span>
                               {wifiOffline && device.state === 'offline' ? <span>{t('Connection lost')}</span> : null}
                             </>
@@ -445,8 +434,8 @@ export function DevicesView(props: DevicesProps) {
             {sectionHead('saved', t('Saved phones'), savedRows.length)}
             <ul className="dev-list">
               {savedRows.map((saved) => {
-                const phase = saved.phase === 'online' ? 'waiting' : saved.phase;
-                const connecting = phase === 'connecting';
+                const phase = saved.phase === 'online' ? 'returning' : saved.phase;
+                const connecting = phase === 'connecting' || phase === 'returning';
                 return (
                   <li key={saved.id}>
                     <SpotlightSurface active={false} className="dev-row">
