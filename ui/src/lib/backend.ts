@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
 import { applySession, mergeSnapshot } from './sessions';
-import type { Device, KnownDevice, MirrorSession } from './types';
+import type { AppUpdate, Device, KnownDevice, MirrorSession } from './types';
 
 export function follow<T>(event: string, onPayload: (payload: T) => void, onListening?: () => void): () => void {
   let disposed = false;
@@ -75,6 +75,20 @@ export function useKnownDevices(): KnownDevice[] {
   return devices;
 }
 
+export function useAppUpdate(): AppUpdate | null {
+  const [update, setUpdate] = useState<AppUpdate | null>(null);
+  useEffect(() => {
+    const look = () => void api.checkForUpdates(false).catch((error) => console.error('check_for_updates', error));
+    const stop = follow<AppUpdate>('update-changed', setUpdate, look);
+    window.addEventListener('focus', look);
+    return () => {
+      window.removeEventListener('focus', look);
+      stop();
+    };
+  }, []);
+  return update;
+}
+
 export function useDevices(onError: (message: string) => void) {
   const [devices, setDevices] = useState<Device[]>([]);
   const report = useRef(onError);
@@ -116,7 +130,8 @@ export function sameDevices(a: Device[], b: Device[]): boolean {
         device.state === b[index].state &&
         device.model === b[index].model &&
         device.transport === b[index].transport &&
-        device.identity === b[index].identity
+        device.identity === b[index].identity &&
+        device.owner === b[index].owner
     )
   );
 }

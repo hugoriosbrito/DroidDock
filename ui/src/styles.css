@@ -1827,6 +1827,23 @@
     box-shadow: inset 0 1.5px 3px 0 var(--well-shadow-color);
   }
 
+  .update-headline {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg);
+  }
+
+  .update-failure {
+    color: var(--danger);
+  }
+
+  .update-btn {
+    min-inline-size: 84px;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+
   .set-log-preview {
     max-height: 190px;
     padding: 9px 11px;

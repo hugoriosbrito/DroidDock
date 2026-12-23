@@ -19,6 +19,9 @@ export const api = {
   backgroundPreferences: () => invoke<BackgroundPreferences>('background_preferences'),
   setBackgroundPreferences: (preferences: BackgroundPreferences) =>
     invoke<void>('set_background_preferences', { preferences }),
+  checkForUpdates: (asked: boolean) => invoke<void>('check_for_updates', { asked }),
+  installUpdate: () => invoke<void>('install_update'),
+  openReleasePage: () => invoke<void>('open_release_page'),
   setTrayLabels: (open: string, quit: string) => invoke<void>('set_tray_labels', { open, quit }),
 
   startCanvasMirror: (serial: string, options: MirrorOptions, maxWidth: number, maxHeight: number) =>

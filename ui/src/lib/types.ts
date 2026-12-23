@@ -1,4 +1,11 @@
-export type Device = { serial: string; state: string; model: string; transport: string; identity?: string | null };
+export type Device = {
+  serial: string;
+  state: string;
+  model: string;
+  transport: string;
+  identity?: string | null;
+  owner?: string | null;
+};
 export type Avd = { name: string; device: string; target: string; abi: string; path: string };
 
 export type DeviceProfile = { id: string; name: string; oem: string; tag: string; category: string };
@@ -87,7 +94,7 @@ export type MirrorSession = {
 
 export type NativeMirrorStarted = { sessionId: string; pid: number; command: string[]; embedded: boolean };
 
-export type LinkPhase = 'online' | 'connecting' | 'waiting' | 'refused' | 'paused';
+export type LinkPhase = 'online' | 'returning' | 'connecting' | 'waiting' | 'refused' | 'paused';
 
 export type KnownDevice = {
   id: string;
@@ -105,6 +112,16 @@ export type Pairing = { address: string; serial: string | null; candidates: stri
 export type PairingStep = { step: 'pairing' | 'connecting'; address: string };
 
 export type BackgroundPreferences = { keepRunning: boolean };
+
+export type AppUpdate = {
+  current: string;
+  phase: 'unknown' | 'checking' | 'current' | 'available' | 'downloading' | 'installing';
+  version: string | null;
+  size: number;
+  received: number;
+  checkedAt: number | null;
+  failure: { step: 'check' | 'install'; reason: string } | null;
+};
 
 export type LaunchedSession = {
   requested: number;
